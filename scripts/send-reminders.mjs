@@ -1,10 +1,11 @@
 import admin from 'firebase-admin';
 import nodemailer from 'nodemailer';
+import { pathToFileURL } from 'node:url';
 
-const ADMIN_EMAIL = 'adartidhar@gmail.com';
-const APP_URL = 'https://adartidhar-rgb.github.io/bus-attendance/';
-const DAY_NAMES_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
-const SCHOOL_DAYS = [0, 1, 2, 3, 4];
+export const ADMIN_EMAIL = 'adartidhar@gmail.com';
+export const APP_URL = 'https://adartidhar-rgb.github.io/bus-attendance/';
+export const DAY_NAMES_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+export const SCHOOL_DAYS = [0, 1, 2, 3, 4];
 
 const SHIFT_LABELS = {
   morning: 'הסעת בוקר',
@@ -12,8 +13,35 @@ const SHIFT_LABELS = {
   magen: 'הסעה למגן',
 };
 
-function getIsraelNowParts() {
-  const now = new Date();
+export function parseDateKey(dateKey) {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function formatDateKey(dt) {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function shiftDateKey(dateKey, deltaDays) {
+  const dt = parseDateKey(dateKey);
+  dt.setDate(dt.getDate() + deltaDays);
+  return formatDateKey(dt);
+}
+
+export function getWeekSundayKey(dateKey) {
+  const day = parseDateKey(dateKey).getDay();
+  return shiftDateKey(dateKey, -day);
+}
+
+export function formatShortDate(dateKey) {
+  const [, m, d] = dateKey.split('-');
+  return `${d}/${m}`;
+}
+
+export function getIsraelNowParts(now = new Date()) {
   const fmt = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jerusalem',
     year: 'numeric',
@@ -25,40 +53,27 @@ function getIsraelNowParts() {
   });
   const parts = Object.fromEntries(fmt.formatToParts(now).map((p) => [p.type, p.value]));
   const dateKey = `${parts.year}-${parts.month}-${parts.day}`;
-  const hour = Number(parts.hour);
+  const hour = Number(parts.hour) % 24;
   const weekday = parseDateKey(dateKey).getDay(); // 0=Sun..6=Sat
   return { dateKey, hour, weekday };
 }
 
-function parseDateKey(dateKey) {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  return new Date(y, m - 1, d);
+/**
+ * Determines which scheduled reminder (if any) should fire for a given Israel local weekday & hour.
+ * Allows a 2-hour window (16-17 for Thu, 19-20 for Sat-Wed) to absorb GitHub Actions cron jitter;
+ * duplicate sends are prevented via Firestore `reminderLogs`.
+ */
+export function resolveScheduledAction(weekday, hour) {
+  if (weekday === 4 && (hour === 16 || hour === 17)) {
+    return 'thursday';
+  }
+  if ([6, 0, 1, 2, 3].includes(weekday) && (hour === 19 || hour === 20)) {
+    return 'tomorrow';
+  }
+  return null;
 }
 
-function formatDateKey(dt) {
-  const y = dt.getFullYear();
-  const m = String(dt.getMonth() + 1).padStart(2, '0');
-  const d = String(dt.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function shiftDateKey(dateKey, deltaDays) {
-  const dt = parseDateKey(dateKey);
-  dt.setDate(dt.getDate() + deltaDays);
-  return formatDateKey(dt);
-}
-
-function getWeekSundayKey(dateKey) {
-  const day = parseDateKey(dateKey).getDay();
-  return shiftDateKey(dateKey, -day);
-}
-
-function formatShortDate(dateKey) {
-  const [, m, d] = dateKey.split('-');
-  return `${d}/${m}`;
-}
-
-function buildMorningCalendarUrl(dateKey) {
+export function buildMorningCalendarUrl(dateKey) {
   const compact = dateKey.replace(/-/g, '');
   const title = encodeURIComponent('הסעת בוקר — להיות בתחנה ב-07:15 🚌');
   const details = encodeURIComponent(
@@ -71,7 +86,7 @@ function buildMorningCalendarUrl(dateKey) {
  * Generates an .ics calendar attachment with built-in alarm triggers at 06:30 (45m prior)
  * and 07:00 (15m prior) so tapping the attachment on iPhone or Android adds a wake-up alert.
  */
-function buildMorningIcs(dateKey, name) {
+export function buildMorningIcs(dateKey, name) {
   const compact = dateKey.replace(/-/g, '');
   const uid = `morning-bus-${compact}@nirim-bus`;
   const dtstamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
@@ -101,6 +116,27 @@ function buildMorningIcs(dateKey, name) {
     'END:VEVENT',
     'END:VCALENDAR',
   ].join('\r\n');
+}
+
+export function groupTomorrowRecipients(cells, tomorrowDay, team) {
+  const emailByName = new Map(team.map((t) => [t.name.trim(), t.email.trim().toLowerCase()]));
+  const byRecipient = new Map();
+
+  // Evening reminder is ONLY for morning bus escorts (not afternoon and not magen)
+  const cell = cells[`${tomorrowDay}_morning`];
+  if (!cell || cell.cancelled || !Array.isArray(cell.people)) return [];
+
+  for (const person of cell.people) {
+    const name = (person?.name || '').trim();
+    const email = (person?.email || emailByName.get(name) || '').trim().toLowerCase();
+    if (!email) continue;
+
+    if (!byRecipient.has(email)) {
+      byRecipient.set(email, { name: name || email.split('@')[0], email });
+    }
+  }
+
+  return Array.from(byRecipient.values());
 }
 
 function escapeHtml(str) {
@@ -147,9 +183,27 @@ async function getAllTeamEmails(db) {
   return team;
 }
 
-async function sendThursdayReminders(db, transporter, dryRun) {
-  const team = await getAllTeamEmails(db);
+async function alreadySent(db, logId) {
+  const snap = await db.collection('reminderLogs').doc(logId).get();
+  return snap.exists;
+}
+
+async function markSent(db, logId, count) {
+  await db.collection('reminderLogs').doc(logId).set({
+    sentAt: Date.now(),
+    recipientsCount: count,
+  });
+}
+
+async function sendThursdayReminders(db, transporter, dryRun, skipIdempotency = false) {
   const { dateKey } = getIsraelNowParts();
+  const logId = `${dateKey}_thursday`;
+  if (!dryRun && !skipIdempotency && (await alreadySent(db, logId))) {
+    console.log(`Thursday reminder already sent for ${dateKey}. Skipping duplicate.`);
+    return;
+  }
+
+  const team = await getAllTeamEmails(db);
   const nextSun = shiftDateKey(getWeekSundayKey(dateKey), 7);
   const nextThu = shiftDateKey(nextSun, 4);
   const range = `${formatShortDate(nextSun)}–${formatShortDate(nextThu)}`;
@@ -183,15 +237,25 @@ async function sendThursdayReminders(db, transporter, dryRun) {
       console.log(`Sent Thursday reminder to ${member.email}`);
     }
   }
+
+  if (!dryRun) {
+    await markSent(db, logId, team.length);
+  }
 }
 
-async function sendTomorrowShiftReminders(db, transporter, dryRun) {
+async function sendTomorrowShiftReminders(db, transporter, dryRun, skipIdempotency = false) {
   const { dateKey } = getIsraelNowParts();
   const tomorrowKey = shiftDateKey(dateKey, 1);
   const tomorrowDay = parseDateKey(tomorrowKey).getDay();
 
   if (!SCHOOL_DAYS.includes(tomorrowDay)) {
     console.log(`Tomorrow (${tomorrowKey}) is not a school day (day=${tomorrowDay}). Skipping.`);
+    return;
+  }
+
+  const logId = `${tomorrowKey}_tomorrow`;
+  if (!dryRun && !skipIdempotency && (await alreadySent(db, logId))) {
+    console.log(`Tomorrow shift reminder already sent for ${tomorrowKey}. Skipping duplicate.`);
     return;
   }
 
@@ -204,97 +268,44 @@ async function sendTomorrowShiftReminders(db, transporter, dryRun) {
 
   const cells = schedSnap.data()?.cells || {};
   const team = await getAllTeamEmails(db);
-  const emailByName = new Map(team.map((t) => [t.name.trim(), t.email]));
-
-  // Group tomorrow's shifts per recipient email so each person gets 1 clear email
-  const byRecipient = new Map(); // email -> { name, email, shifts: Set('morning'|'afternoon'|'magen') }
-
-  for (const rowId of ['morning', 'afternoon', 'magen']) {
-    const cell = cells[`${tomorrowDay}_${rowId}`];
-    if (!cell || cell.cancelled || !Array.isArray(cell.people)) continue;
-
-    for (const person of cell.people) {
-      const name = (person?.name || '').trim();
-      const email = (person?.email || emailByName.get(name) || '').trim().toLowerCase();
-      if (!email) {
-        console.log(`Skipping "${name}" for ${rowId}: no email linked.`);
-        continue;
-      }
-      if (!byRecipient.has(email)) {
-        byRecipient.set(email, { name: name || email.split('@')[0], email, shifts: new Set() });
-      }
-      byRecipient.get(email).shifts.add(rowId);
-    }
-  }
+  const recipients = groupTomorrowRecipients(cells, tomorrowDay, team);
 
   console.log(
-    `Tomorrow (${tomorrowKey}, יום ${DAY_NAMES_HE[tomorrowDay]}): ${byRecipient.size} recipients`
+    `Tomorrow (${tomorrowKey}, יום ${DAY_NAMES_HE[tomorrowDay]}): ${recipients.length} recipients`
   );
 
   const dayName = DAY_NAMES_HE[tomorrowDay];
-  const shortDate = formatShortDate(tomorrowKey);
   const calUrl = buildMorningCalendarUrl(tomorrowKey);
 
-  for (const rec of byRecipient.values()) {
-    const hasMorning = rec.shifts.has('morning');
-    const otherShifts = Array.from(rec.shifts)
-      .filter((s) => s !== 'morning')
-      .map((s) => SHIFT_LABELS[s]);
+  for (const rec of recipients) {
+    const subject = `תזכורת למחר (יום ${dayName}): הסעת בוקר — להיות ב-7:15 🚌`;
+    const html = `
+      <div dir="rtl" style="font-family: Arial, sans-serif; line-height: 1.75; color: #131c2e; max-width: 520px; font-size: 16px;">
+        <p style="margin: 0 0 8px;"><strong>${escapeHtml(rec.name)} יקר, זאת תזכורת שמחר אתה מלווה את ההסעה בבוקר.</strong></p>
+        <p style="margin: 0 0 6px;">יש להיות בתחנת ההסעה ב-<strong>7:15</strong></p>
+        <p style="margin: 0 0 6px;">לא לשכוח לקום ⏰</p>
+        <p style="margin: 0 0 16px;">שיהיה בהצלחה!</p>
+        <p style="margin: 0 0 12px;">
+          <a href="${calUrl}" style="display: inline-block; background: #f5b41a; color: #14233e; text-decoration: none; padding: 12px 20px; border-radius: 10px; font-weight: bold;">
+            ⏰ הוסף תזכורת ליומן (התראה ב-06:30 וב-07:00)
+          </a>
+        </p>
+        <p style="margin: 0 0 16px;">
+          <a href="${APP_URL}" style="display: inline-block; background: #14233e; color: #ffffff; text-decoration: none; padding: 11px 20px; border-radius: 10px; font-weight: bold;">
+            פתח את אפליקציית ההסעה 🚌
+          </a>
+        </p>
+        <p style="font-size: 12px; color: #64748b;">טיפ: מצורף למייל גם קובץ יומן (morning-bus-reminder.ics) — לחיצה עליו מוסיפה התראה ישירות ליומן בטלפון.</p>
+      </div>
+    `;
 
-    let subject;
-    let html;
-    let attachments = [];
-
-    if (hasMorning) {
-      subject = `תזכורת למחר (יום ${dayName}): הסעת בוקר — להיות ב-7:15 🚌`;
-      const extraHtml = otherShifts.length
-        ? `<p style="margin: 12px 0; padding: 10px 12px; background: #eff6ff; border-radius: 10px; color: #1e40af;">בנוסף, מחר אתה משובץ גם ל: <strong>${escapeHtml(otherShifts.join(' + '))}</strong>.</p>`
-        : '';
-
-      html = `
-        <div dir="rtl" style="font-family: Arial, sans-serif; line-height: 1.75; color: #131c2e; max-width: 520px; font-size: 16px;">
-          <p style="margin: 0 0 8px;"><strong>${escapeHtml(rec.name)} יקר, זאת תזכורת שמחר אתה מלווה את ההסעה בבוקר.</strong></p>
-          <p style="margin: 0 0 6px;">יש להיות בתחנת ההסעה ב-<strong>7:15</strong></p>
-          <p style="margin: 0 0 6px;">לא לשכוח לקום ⏰</p>
-          <p style="margin: 0 0 16px;">שיהיה בהצלחה!</p>
-          ${extraHtml}
-          <p style="margin: 0 0 12px;">
-            <a href="${calUrl}" style="display: inline-block; background: #f5b41a; color: #14233e; text-decoration: none; padding: 12px 20px; border-radius: 10px; font-weight: bold;">
-              ⏰ הוסף תזכורת ליומן (התראה ב-06:30 וב-07:00)
-            </a>
-          </p>
-          <p style="margin: 0 0 16px;">
-            <a href="${APP_URL}" style="display: inline-block; background: #14233e; color: #ffffff; text-decoration: none; padding: 11px 20px; border-radius: 10px; font-weight: bold;">
-              פתח את אפליקציית ההסעה 🚌
-            </a>
-          </p>
-          <p style="font-size: 12px; color: #64748b;">טיפ: מצורף למייל גם קובץ יומן (reminder.ics) — לחיצה עליו מוסיפה התראה ישירות ליומן בטלפון.</p>
-        </div>
-      `;
-
-      attachments = [
-        {
-          filename: 'morning-bus-reminder.ics',
-          content: buildMorningIcs(tomorrowKey, rec.name),
-          contentType: 'text/calendar; charset=utf-8; method=PUBLISH',
-        },
-      ];
-    } else {
-      const shiftText = otherShifts.join(' ו-');
-      subject = `תזכורת למחר (יום ${dayName}, ${shortDate}): ${shiftText} 🚌`;
-      html = `
-        <div dir="rtl" style="font-family: Arial, sans-serif; line-height: 1.75; color: #131c2e; max-width: 520px; font-size: 16px;">
-          <p style="margin: 0 0 10px;"><strong>${escapeHtml(rec.name)} יקר,</strong></p>
-          <p style="margin: 0 0 16px;">זאת תזכורת שמחר (יום ${dayName}, ${shortDate}) אתה מלווה את <strong>${escapeHtml(shiftText)}</strong>.</p>
-          <p style="margin: 0 0 18px;">שיהיה בהצלחה!</p>
-          <p style="margin: 0;">
-            <a href="${APP_URL}" style="display: inline-block; background: #14233e; color: #ffffff; text-decoration: none; padding: 11px 20px; border-radius: 10px; font-weight: bold;">
-              פתח את אפליקציית ההסעה 🚌
-            </a>
-          </p>
-        </div>
-      `;
-    }
+    const attachments = [
+      {
+        filename: 'morning-bus-reminder.ics',
+        content: buildMorningIcs(tomorrowKey, rec.name),
+        contentType: 'text/calendar; charset=utf-8; method=PUBLISH',
+      },
+    ];
 
     if (dryRun) {
       console.log(`[DRY RUN] Would email ${rec.email}: ${subject}`);
@@ -308,6 +319,10 @@ async function sendTomorrowShiftReminders(db, transporter, dryRun) {
       });
       console.log(`Sent tomorrow shift reminder to ${rec.email}`);
     }
+  }
+
+  if (!dryRun) {
+    await markSent(db, logId, recipients.length);
   }
 }
 
@@ -329,32 +344,34 @@ async function main() {
   console.log(`Israel time check: date=${dateKey}, weekday=${weekday}, hour=${hour}, mode=${modeArg}`);
 
   if (modeArg === 'thursday') {
-    await sendThursdayReminders(db, transporter, false);
+    await sendThursdayReminders(db, transporter, false, true);
     return;
   }
 
   if (modeArg === 'tomorrow') {
-    await sendTomorrowShiftReminders(db, transporter, false);
+    await sendTomorrowShiftReminders(db, transporter, false, true);
     return;
   }
 
   if (dryRun) {
-    await sendTomorrowShiftReminders(db, transporter, true);
-    await sendThursdayReminders(db, transporter, true);
+    await sendTomorrowShiftReminders(db, transporter, true, true);
+    await sendThursdayReminders(db, transporter, true, true);
     return;
   }
 
-  // Automatic cron mode (handles Israel Winter UTC+2 and Summer UTC+3 without duplicates)
-  if (weekday === 4 && hour === 16) {
-    await sendThursdayReminders(db, transporter, false);
-  } else if (hour === 19 && [6, 0, 1, 2, 3].includes(weekday)) {
-    await sendTomorrowShiftReminders(db, transporter, false);
+  const action = resolveScheduledAction(weekday, hour);
+  if (action === 'thursday') {
+    await sendThursdayReminders(db, transporter, false, false);
+  } else if (action === 'tomorrow') {
+    await sendTomorrowShiftReminders(db, transporter, false, false);
   } else {
-    console.log('Not matching 16:00 Thu or 19:00 Sat-Wed in Asia/Jerusalem (DST offset trigger). Skipping.');
+    console.log('Not inside scheduled Israel-time window (Thu 16:00 or Sat-Wed 19:00). Skipping.');
   }
 }
 
-main().catch((err) => {
-  console.error('Reminder job failed:', err);
-  process.exit(1);
-});
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error('Reminder job failed:', err);
+    process.exit(1);
+  });
+}

@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {
+  ADMIN_EMAIL,
+  BUS_SHIFTS,
+  DEFAULT_BUS_ROWS,
+  ESCORT_ROWS,
+  createDefaultSeats,
+} from '../data.js';
+import { getAttendanceKey, isAdminEmail, normalizeEmail } from '../store.js';
+import {
+  buildMorningCalendarUrl,
+  buildMorningIcs,
+  getWeekSundayKey,
+  groupTomorrowRecipients,
+  resolveScheduledAction,
+  shiftDateKey,
+} from '../scripts/send-reminders.mjs';
+
+let passed = 0;
+let failed = 0;
+
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`  ✗ ${name}\n    ${err.message}`);
+  }
+}
+
+console.log('\n🚌 Bus Attendance Automated Test Suite\n');
+
+/* 1. Bus Layout & Seating Integrity */
+test('Bus layout has exactly 13 passenger rows (rows 2–14) with middle door on row 9 and 5-seat back bench on row 14', () => {
+  assert.equal(DEFAULT_BUS_ROWS.length, 13);
+  assert.equal(DEFAULT_BUS_ROWS[0].row, 2);
+  assert.equal(DEFAULT_BUS_ROWS[12].row, 14);
+  assert.deepEqual(DEFAULT_BUS_ROWS[7].slots, ['lw', 'la', 'aisle', 'door']);
+  assert.deepEqual(DEFAULT_BUS_ROWS[12].slots, ['lw', 'la', 'mid', 'ra', 'rw']);
+});
+
+test('Default seats map has 51 seats: 47 children, 2 staff, 2 empty', () => {
+  const seats = createDefaultSeats();
+  const values = Object.values(seats);
+  assert.equal(values.length, 51);
+  assert.equal(values.filter((s) => s.type === 'child').length, 47);
+  assert.equal(values.filter((s) => s.type === 'staff').length, 2);
+  assert.equal(values.filter((s) => s.type === 'empty').length, 2);
+});
+
+test('Every non-aisle/non-door slot in DEFAULT_BUS_ROWS exists in createDefaultSeats()', () => {
+  const seats = createDefaultSeats();
+  for (const rowDef of DEFAULT_BUS_ROWS) {
+    for (const slot of rowDef.slots) {
+      if (slot === 'aisle' || slot === 'door') continue;
+      const id = `r${rowDef.row}-${slot}`;
+      assert.ok(seats[id], `Missing seat ${id}`);
+    }
+  }
+});
+
+test('Weekly clubs schedule counts match whiteboard photo exactly (Sun=7, Mon=6, Tue=0, Wed=7, Thu=5)', () => {
+  const seats = Object.values(createDefaultSeats()).filter((s) => s.type === 'child');
+  const counts = [0, 1, 2, 3, 4].map(
+    (d) => seats.filter((s) => s.clubDays.includes(d)).length
+  );
+  assert.deepEqual(counts, [7, 6, 0, 7, 5]);
+});
+
+/* 2. Shifts & Permissions */
+test('Morning and afternoon attendance keys are strictly separated and backwards-compatible', () => {
+  assert.equal(getAttendanceKey('2027-01-03', 'morning'), '2027-01-03_morning');
+  assert.equal(getAttendanceKey('2027-01-03', 'afternoon'), '2027-01-03');
+  assert.equal(BUS_SHIFTS.morning.hasClubs, false);
+  assert.equal(BUS_SHIFTS.afternoon.hasClubs, true);
+});
+
+test('Admin email check is case-insensitive and rejects all non-admin emails', () => {
+  assert.equal(ADMIN_EMAIL, 'adartidhar@gmail.com');
+  assert.equal(isAdminEmail('adartidhar@gmail.com'), true);
+  assert.equal(isAdminEmail('  AdarTidhar@GMAIL.COM '), true);
+  assert.equal(isAdminEmail('other@gmail.com'), false);
+  assert.equal(isAdminEmail(''), false);
+  assert.equal(normalizeEmail(' Gil@Gmail.com '), 'gil@gmail.com');
+});
+
+test('Escort roster defines exactly the 3 rows from the team Excel', () => {
+  assert.deepEqual(
+    ESCORT_ROWS.map((r) => r.label),
+    ['הסעת בוקר', 'הסעת צהריים', 'הסעה למגן']
+  );
+});
+
+/* 3. Date & Week Arithmetic */
+test('getWeekSundayKey maps every Sun–Sat date to its week Sunday', () => {
+  assert.equal(getWeekSundayKey('2027-01-03'), '2027-01-03'); // Sunday
+  assert.equal(getWeekSundayKey('2027-01-07'), '2027-01-03'); // Thursday
+  assert.equal(getWeekSundayKey('2027-01-09'), '2027-01-03'); // Saturday
+  assert.equal(shiftDateKey('2027-01-03', 7), '2027-01-10');
+});
+
+/* 4. Email Reminder Scheduling & Grouping */
+test('resolveScheduledAction fires Thursday 16:00-17:00 and Sat-Wed 19:00-20:00, skips Fri & other hours', () => {
+  assert.equal(resolveScheduledAction(4, 16), 'thursday'); // Thu 16:00
+  assert.equal(resolveScheduledAction(4, 17), 'thursday'); // Thu 17:00 (jitter window)
+  assert.equal(resolveScheduledAction(4, 19), null); // Thu night -> Fri is weekend, no tomorrow bus!
+  assert.equal(resolveScheduledAction(5, 19), null); // Fri night -> Sat is weekend!
+  assert.equal(resolveScheduledAction(6, 19), 'tomorrow'); // Sat night -> Sun bus!
+  assert.equal(resolveScheduledAction(0, 19), 'tomorrow'); // Sun night -> Mon bus!
+  assert.equal(resolveScheduledAction(3, 20), 'tomorrow'); // Wed night -> Thu bus!
+  assert.equal(resolveScheduledAction(1, 18), null); // Wrong UTC DST hour -> skip!
+});
+
+test('groupTomorrowRecipients notifies ONLY morning shift escorts (ignores afternoon & magen) and resolves missing emails by name', () => {
+  const team = [
+    { name: 'אדר', email: 'adartidhar@gmail.com' },
+    { name: 'גיל', email: 'gil@gmail.com' },
+    { name: 'סהר', email: 'sahar@gmail.com' },
+    { name: 'שקד', email: 'shaked@gmail.com' },
+  ];
+  const cells = {
+    '1_morning': {
+      cancelled: false,
+      people: [
+        { name: 'גיל', email: 'gil@gmail.com' },
+        { name: 'סהר', email: '' }, // resolved by name lookup!
+      ],
+    },
+    '1_afternoon': {
+      cancelled: false,
+      people: [{ name: 'שקד', email: 'shaked@gmail.com' }],
+    },
+    '1_magen': {
+      cancelled: false,
+      people: [{ name: 'אדר', email: 'adartidhar@gmail.com' }],
+    },
+  };
+
+  const recipients = groupTomorrowRecipients(cells, 1, team);
+  assert.equal(recipients.length, 2);
+  assert.deepEqual(
+    recipients.map((r) => r.email).sort(),
+    ['gil@gmail.com', 'sahar@gmail.com']
+  );
+
+  // Cancelled morning shift sends zero emails
+  const cancelledCells = {
+    '1_morning': { cancelled: true, people: [{ name: 'גיל', email: 'gil@gmail.com' }] },
+  };
+  assert.equal(groupTomorrowRecipients(cancelledCells, 1, team).length, 0);
+});
+
+test('Morning calendar link & .ics attachment include 07:15 Israel time and 06:30/07:00 VALARM triggers', () => {
+  const url = buildMorningCalendarUrl('2027-01-04');
+  assert.ok(url.includes('20270104T071500/20270104T074500'));
+  assert.ok(url.includes('Asia/Jerusalem'));
+
+  const ics = buildMorningIcs('2027-01-04', 'גיל');
+  assert.ok(ics.includes('BEGIN:VCALENDAR'));
+  assert.ok(ics.includes('DTSTART;TZID=Asia/Jerusalem:20270104T071500'));
+  assert.ok(ics.includes('TRIGGER:-PT45M'));
+  assert.ok(ics.includes('TRIGGER:-PT15M'));
+  assert.ok(ics.includes('גיל יקר'));
+});
+
+/* 5. Security Rules & Production Config Sanity */
+test('firestore.rules locks busLayout and staff writes strictly to admin and allows authorized schedules', () => {
+  const rules = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+  assert.ok(rules.includes("userEmail() == 'adartidhar@gmail.com'"));
+  assert.ok(/match \/config\/busLayout[\s\S]*allow write: if isAdmin\(\);/.test(rules));
+  assert.ok(/match \/staff\/\{emailId\}[\s\S]*allow write: if isAdmin\(\);/.test(rules));
+  assert.ok(/match \/schedules\/\{weekId\}[\s\S]*allow read, write: if isAuthorized\(\);/.test(rules));
+});
+
+test('firebase-config.js points to live project nirim-bus-7e96a without placeholders', () => {
+  const cfg = fs.readFileSync(new URL('../firebase-config.js', import.meta.url), 'utf8');
+  assert.ok(cfg.includes('nirim-bus-7e96a'));
+  assert.ok(!cfg.includes("apiKey: 'PASTE_YOUR_"));
+});
+
+console.log(`\nResults: ${passed} passed, ${failed} failed\n`);
+if (failed > 0) process.exit(1);
