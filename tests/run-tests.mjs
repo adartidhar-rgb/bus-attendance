@@ -11,6 +11,7 @@ import { getAttendanceKey, isAdminEmail, normalizeEmail } from '../store.js';
 import {
   buildMorningCalendarUrl,
   buildMorningIcs,
+  filterActiveRecipients,
   getWeekSundayKey,
   groupTomorrowRecipients,
   resolveScheduledAction,
@@ -166,13 +167,45 @@ test('Morning calendar link & .ics attachment include 07:15 Israel time and 06:3
   assert.ok(ics.includes('גיל יקר'));
 });
 
+test('Opted-out users receive zero emails (morning & Thursday) until they turn notifications back on', () => {
+  const team = [
+    { name: 'אדר', email: 'adartidhar@gmail.com' },
+    { name: 'גיל', email: 'gil@gmail.com' },
+    { name: 'סהר', email: 'sahar@gmail.com' },
+  ];
+  const cells = {
+    '1_morning': {
+      cancelled: false,
+      people: [
+        { name: 'גיל', email: 'gil@gmail.com' },
+        { name: 'סהר', email: 'sahar@gmail.com' },
+      ],
+    },
+  };
+  const optedOut = new Set(['gil@gmail.com']);
+
+  const morningRecs = groupTomorrowRecipients(cells, 1, team, optedOut);
+  assert.deepEqual(morningRecs.map((r) => r.email), ['sahar@gmail.com']);
+
+  const thuRecs = filterActiveRecipients(team, optedOut);
+  assert.deepEqual(thuRecs.map((r) => r.email).sort(), ['adartidhar@gmail.com', 'sahar@gmail.com']);
+
+  // Turning back on restores them
+  optedOut.delete('gil@gmail.com');
+  assert.equal(groupTomorrowRecipients(cells, 1, team, optedOut).length, 2);
+  assert.equal(filterActiveRecipients(team, optedOut).length, 3);
+});
+
 /* 5. Security Rules & Production Config Sanity */
-test('firestore.rules locks busLayout and staff writes strictly to admin and allows authorized schedules', () => {
+test('firestore.rules enforces email_verified, locks busLayout/staff to admin, allows schedules & self userPrefs', () => {
   const rules = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
   assert.ok(rules.includes("userEmail() == 'adartidhar@gmail.com'"));
-  assert.ok(/match \/config\/busLayout[\s\S]*allow write: if isAdmin\(\);/.test(rules));
-  assert.ok(/match \/staff\/\{emailId\}[\s\S]*allow write: if isAdmin\(\);/.test(rules));
-  assert.ok(/match \/schedules\/\{weekId\}[\s\S]*allow read, write: if isAuthorized\(\);/.test(rules));
+  assert.ok(rules.includes("get('email_verified', false) == true"));
+  assert.ok(/match \/config\/busLayout[\s\S]*allow create: if isAdmin\(\)/.test(rules));
+  assert.ok(/match \/staff\/\{emailId\}[\s\S]*allow create, update: if isAdmin\(\)/.test(rules));
+  assert.ok(/match \/schedules\/\{weekId\}[\s\S]*allow create: if isAuthorized\(\)/.test(rules));
+  assert.ok(/match \/userPrefs\/\{emailId\}[\s\S]*allow delete: if isAuthorized\(\) && userEmail\(\) == emailId;/.test(rules));
+  assert.ok(/match \/reminderLogs\/\{logId\}[\s\S]*allow read, write: if false;/.test(rules));
 });
 
 test('firebase-config.js points to live project nirim-bus-7e96a without placeholders', () => {

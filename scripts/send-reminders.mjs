@@ -118,7 +118,7 @@ export function buildMorningIcs(dateKey, name) {
   ].join('\r\n');
 }
 
-export function groupTomorrowRecipients(cells, tomorrowDay, team) {
+export function groupTomorrowRecipients(cells, tomorrowDay, team, optedOutEmails = new Set()) {
   const emailByName = new Map(team.map((t) => [t.name.trim(), t.email.trim().toLowerCase()]));
   const byRecipient = new Map();
 
@@ -129,7 +129,7 @@ export function groupTomorrowRecipients(cells, tomorrowDay, team) {
   for (const person of cell.people) {
     const name = (person?.name || '').trim();
     const email = (person?.email || emailByName.get(name) || '').trim().toLowerCase();
-    if (!email) continue;
+    if (!email || optedOutEmails.has(email)) continue;
 
     if (!byRecipient.has(email)) {
       byRecipient.set(email, { name: name || email.split('@')[0], email });
@@ -137,6 +137,13 @@ export function groupTomorrowRecipients(cells, tomorrowDay, team) {
   }
 
   return Array.from(byRecipient.values());
+}
+
+export function filterActiveRecipients(team, optedOutEmails = new Set()) {
+  return team.filter((m) => {
+    const email = (m?.email || '').trim().toLowerCase();
+    return Boolean(email) && !optedOutEmails.has(email);
+  });
 }
 
 function escapeHtml(str) {
@@ -165,6 +172,19 @@ function createMailer() {
     service: 'gmail',
     auth: { user, pass },
   });
+}
+
+async function getOptedOutEmails(db) {
+  const snap = await db.collection('userPrefs').get();
+  const optedOut = new Set();
+  snap.forEach((doc) => {
+    const data = doc.data();
+    if (data?.emailNotifications === false) {
+      const email = (doc.id || data?.email || '').trim().toLowerCase();
+      if (email) optedOut.add(email);
+    }
+  });
+  return optedOut;
 }
 
 async function getAllTeamEmails(db) {
@@ -203,12 +223,15 @@ async function sendThursdayReminders(db, transporter, dryRun, skipIdempotency = 
     return;
   }
 
-  const team = await getAllTeamEmails(db);
+  const [allTeam, optedOut] = await Promise.all([getAllTeamEmails(db), getOptedOutEmails(db)]);
+  const team = filterActiveRecipients(allTeam, optedOut);
   const nextSun = shiftDateKey(getWeekSundayKey(dateKey), 7);
   const nextThu = shiftDateKey(nextSun, 4);
   const range = `${formatShortDate(nextSun)}–${formatShortDate(nextThu)}`;
 
-  console.log(`Thursday reminder: notifying ${team.length} team members for week ${range}`);
+  console.log(
+    `Thursday reminder: notifying ${team.length}/${allTeam.length} team members (${optedOut.size} opted out) for week ${range}`
+  );
 
   for (const member of team) {
     const subject = `תזכורת יום חמישי: נא למלא סידור מלווים לשבוע הבא (${range}) 🚌`;
@@ -267,11 +290,11 @@ async function sendTomorrowShiftReminders(db, transporter, dryRun, skipIdempoten
   }
 
   const cells = schedSnap.data()?.cells || {};
-  const team = await getAllTeamEmails(db);
-  const recipients = groupTomorrowRecipients(cells, tomorrowDay, team);
+  const [team, optedOut] = await Promise.all([getAllTeamEmails(db), getOptedOutEmails(db)]);
+  const recipients = groupTomorrowRecipients(cells, tomorrowDay, team, optedOut);
 
   console.log(
-    `Tomorrow (${tomorrowKey}, יום ${DAY_NAMES_HE[tomorrowDay]}): ${recipients.length} recipients`
+    `Tomorrow (${tomorrowKey}, יום ${DAY_NAMES_HE[tomorrowDay]}): ${recipients.length} morning recipients (${optedOut.size} opted out)`
   );
 
   const dayName = DAY_NAMES_HE[tomorrowDay];

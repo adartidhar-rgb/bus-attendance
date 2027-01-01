@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body>
   <!-- ================= AUTH / GATE SCREENS ================= -->
@@ -294,6 +294,19 @@
       <!-- Day-by-Day Schedule Board (Sun-Thu x 3 shifts) -->
       <div id="schedule-board" class="schedule-board"></div>
 
+      <!-- Personal Email Notifications Opt-In / Opt-Out Toggle -->
+      <div class="panel-card notif-pref-card">
+        <div class="notif-pref-row">
+          <div class="notif-pref-text">
+            <strong>התראות במייל עבורי</strong>
+            <span id="sched-notif-desc">פעיל — תקבל תזכורת ב-19:00 לפני הסעת בוקר ובחמישי ב-16:00</span>
+          </div>
+          <button id="sched-notif-toggle" type="button" class="toggle-switch on" role="switch" aria-checked="true" aria-label="הפעל או כבה התראות במייל">
+            <span class="toggle-knob"></span>
+          </button>
+        </div>
+      </div>
+
       <!-- Quick WhatsApp Share Actions -->
       <div class="panel-card share-card">
         <h3 class="panel-title">שיתוף מהיר לקבוצת הצוות</h3>
@@ -487,6 +500,18 @@
 
       <div id="account-role-pill" class="role-banner"></div>
 
+      <div class="account-notif-box">
+        <div class="notif-pref-row">
+          <div class="notif-pref-text">
+            <strong>התראות במייל</strong>
+            <span id="account-notif-desc">פעיל — תזכורות בוקר ויום חמישי</span>
+          </div>
+          <button id="account-notif-toggle" type="button" class="toggle-switch on" role="switch" aria-checked="true" aria-label="הפעל או כבה התראות במייל">
+            <span class="toggle-knob"></span>
+          </button>
+        </div>
+      </div>
+
       <div class="account-actions">
         <button id="reset-day-btn" type="button" class="btn-secondary full-width">נקה סימוני היום (שמור חוגים אוטומטיים)</button>
         <button id="account-setup-btn" type="button" class="btn-secondary full-width">הגדרת Firebase וסנכרון ענן</button>
@@ -574,6 +599,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=5"></script>
+  <script type="module" src="./app.js?v=6"></script>
 </body>
 </html>

@@ -206,6 +206,8 @@ const els = {
   weekRangeLabel: $('week-range-label'),
   weekRelPill: $('week-rel-pill'),
   scheduleBoard: $('schedule-board'),
+  schedNotifToggle: $('sched-notif-toggle'),
+  schedNotifDesc: $('sched-notif-desc'),
 
   pendingRequestsSection: $('pending-requests-section'),
   pendingRequestsList: $('pending-requests-list'),
@@ -248,6 +250,8 @@ const els = {
   accountName: $('account-name'),
   accountEmail: $('account-email'),
   accountRolePill: $('account-role-pill'),
+  accountNotifToggle: $('account-notif-toggle'),
+  accountNotifDesc: $('account-notif-desc'),
   signoutBtn: $('signout-btn'),
   setupModalBackdrop: $('setup-modal-backdrop'),
 
@@ -414,8 +418,29 @@ function render() {
     renderTeamTab();
   }
 
+  renderEmailNotifToggles();
+
   if (ui.activeChildSeatId && !els.childSheetBackdrop.classList.contains('hidden')) {
     populateChildSheet(ui.activeChildSeatId);
+  }
+}
+
+function renderEmailNotifToggles() {
+  const on = store.state.emailNotifications !== false;
+  for (const btn of [els.schedNotifToggle, els.accountNotifToggle]) {
+    if (!btn) continue;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-checked', String(on));
+  }
+  if (els.schedNotifDesc) {
+    els.schedNotifDesc.textContent = on
+      ? 'פעיל — תקבל תזכורת ב-19:00 לפני הסעת בוקר ובחמישי ב-16:00'
+      : 'כבוי — לא יישלחו אליך התראות במייל עד שתדליק שוב';
+  }
+  if (els.accountNotifDesc) {
+    els.accountNotifDesc.textContent = on
+      ? 'פעיל — תזכורות בוקר (19:00) ויום חמישי (16:00)'
+      : 'כבוי — לא יישלחו אליך מיילים עד שתדליק שוב';
   }
 }
 
@@ -1460,6 +1485,20 @@ function bindEvents() {
     });
   });
 
+  // Personal email notification opt-in / opt-out switches
+  const toggleEmailNotifications = async () => {
+    const next = !(store.state.emailNotifications !== false);
+    try {
+      await store.setEmailNotifications(next);
+      showToast(next ? 'התראות המייל הופעלו עבורך' : 'התראות המייל כובו עבורך');
+    } catch (err) {
+      console.error(err);
+      showToast('שגיאה בשמירת העדפת ההתראות');
+    }
+  };
+  els.schedNotifToggle.addEventListener('click', toggleEmailNotifications);
+  els.accountNotifToggle.addEventListener('click', toggleEmailNotifications);
+
   // User account modal
   els.userMenuBtn.addEventListener('click', () => {
     const { user, mode } = store.state;
@@ -1468,6 +1507,7 @@ function bindEvents() {
     els.accountRolePill.textContent = user?.isAdmin
       ? 'הרשאה: מנהל ההסעה (יכול לשנות מקומות ישיבה, חוגים ולאשר צוות)'
       : 'הרשאה: איש צוות מאושר (סימון נוכחות וסידור מלווים בזמן אמת)';
+    renderEmailNotifToggles();
     els.signoutBtn.classList.toggle('hidden', mode !== 'firebase');
     els.userModalBackdrop.classList.remove('hidden');
   });

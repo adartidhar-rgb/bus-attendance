@@ -5,6 +5,7 @@ const LOCAL_KEYS = {
   seats: 'bus_app_seats_v1',
   attendance: 'bus_app_attendance_v1',
   schedules: 'bus_app_schedules_v1',
+  userPrefs: 'bus_app_user_prefs_v1',
   staff: 'bus_app_staff_v1',
   requests: 'bus_app_requests_v1',
   demoRole: 'bus_app_demo_role_v1',
@@ -49,6 +50,7 @@ export class BusStore {
       mode: this.mode,
       authStatus: 'loading', // 'loading' | 'signed_out' | 'pending_approval' | 'authorized'
       user: null, // { email, displayName, photoURL, isAdmin }
+      emailNotifications: true, // per-user opt-in/opt-out (default true)
       seats: createDefaultSeats(),
       currentDateKey: '',
       currentShift: 'afternoon',
@@ -122,6 +124,9 @@ export class BusStore {
           photoURL: '',
           isAdmin: false,
         };
+    const allPrefs = this.readLocal(LOCAL_KEYS.userPrefs) || {};
+    const myPref = allPrefs[normalizeEmail(this.state.user.email)];
+    this.state.emailNotifications = myPref ? myPref.emailNotifications !== false : true;
     this.emit();
   }
 
@@ -342,6 +347,23 @@ export class BusStore {
     this.subscribeScheduleWeek(this.state.currentScheduleWeekId);
     this.subscribeBusWeek(this.state.busWeekId);
 
+    // 3b. Personal email notification opt-in/opt-out preference
+    const myEmail = normalizeEmail(this.state.user?.email);
+    if (myEmail) {
+      const prefsRef = fsMod.doc(db, 'userPrefs', myEmail);
+      const unsubPrefs = fsMod.onSnapshot(
+        prefsRef,
+        (snap) => {
+          this.state.emailNotifications = snap.exists()
+            ? snap.data()?.emailNotifications !== false
+            : true;
+          this.emit();
+        },
+        () => {}
+      );
+      this.unsubscribers.push(unsubPrefs);
+    }
+
     // 4. Approved staff list (readable by all approved staff for the roster picker)
     const unsubStaff = fsMod.onSnapshot(
       fsMod.collection(db, 'staff'),
@@ -534,6 +556,7 @@ export class BusStore {
       cancelled: Boolean(cancelled),
       updatedAt: Date.now(),
       updatedBy: this.state.user?.displayName || this.state.user?.email || '',
+      updatedByEmail: this.state.user?.email || '',
     };
 
     if (!this.state.schedulesByWeek[weekId]) {
@@ -556,6 +579,30 @@ export class BusStore {
       );
     } else {
       this.writeLocal(LOCAL_KEYS.schedules, this.state.schedulesByWeek);
+    }
+  }
+
+  async setEmailNotifications(enabled) {
+    const email = normalizeEmail(this.state.user?.email);
+    if (!email) return;
+
+    const val = Boolean(enabled);
+    this.state.emailNotifications = val;
+    this.emit();
+
+    const payload = {
+      email,
+      emailNotifications: val,
+      updatedAt: Date.now(),
+    };
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      await fsMod.setDoc(fsMod.doc(db, 'userPrefs', email), payload);
+    } else {
+      const allPrefs = this.readLocal(LOCAL_KEYS.userPrefs) || {};
+      allPrefs[email] = payload;
+      this.writeLocal(LOCAL_KEYS.userPrefs, allPrefs);
     }
   }
 
