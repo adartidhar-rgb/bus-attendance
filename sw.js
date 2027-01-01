@@ -1,12 +1,12 @@
-const CACHE_NAME = 'bus-attendance-v4';
+const CACHE_NAME = 'bus-attendance-v5';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=4',
+  './styles.css?v=5',
   './data.js',
   './firebase-config.js',
   './store.js',
-  './app.js?v=4',
+  './app.js?v=5',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

@@ -1832,6 +1832,437 @@ button, input, select {
   }
 }
 
+/* ================= MORNING / AFTERNOON SHIFT SWITCHER ================= */
+.date-shift-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.date-shift-row .date-nav {
+  flex: 1;
+  min-width: 0;
+}
+
+.shift-toggle {
+  display: inline-flex;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 3px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.shift-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 7px 9px;
+  border-radius: 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.shift-btn.active {
+  background: var(--navy);
+  color: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.shift-btn.active[data-shift="morning"] {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.stat-chip.club-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* Active shift escorts strip above bus */
+.escorts-strip {
+  width: 100%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: right;
+  box-shadow: var(--shadow-sm);
+}
+
+.escorts-strip-label {
+  color: var(--ink-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.escorts-strip strong {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.escorts-strip-link {
+  color: var(--blue);
+  font-weight: 700;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.app-shell.fit-mode .escorts-strip {
+  display: none !important;
+}
+
+.app-shell.fit-mode .shift-toggle {
+  padding: 2px;
+  border-radius: 9px;
+}
+
+.app-shell.fit-mode .shift-btn {
+  padding: 4px 7px;
+  font-size: 0.7rem;
+  border-radius: 7px;
+}
+
+/* ================= WEEKLY ESCORTS SCHEDULE BOARD ================= */
+.rules-warning {
+  background: var(--amber-soft);
+  border: 1.5px solid var(--amber);
+  color: var(--amber-ink);
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
+.week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 5px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.week-display {
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--ink);
+  padding: 4px 8px;
+}
+
+.week-range {
+  font-weight: 800;
+  font-size: 0.94rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-board {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.schedule-day-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.schedule-day-card.is-today {
+  border-color: var(--navy);
+  box-shadow: 0 4px 14px rgba(20, 35, 62, 0.12);
+}
+
+.schedule-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.92rem;
+}
+
+/* Color-coded day bars matching the team's Excel sheet */
+.day-color-0 { background: #be4d7a; } /* ראשון - ורוד/בורדו */
+.day-color-1 { background: #6d59a8; } /* שני - סגול */
+.day-color-2 { background: #2b82c9; } /* שלישי - כחול */
+.day-color-3 { background: #3f9142; } /* רביעי - ירוק */
+.day-color-4 { background: #dc3c36; } /* חמישי - אדום */
+
+.schedule-day-date {
+  font-size: 0.78rem;
+  font-weight: 600;
+  opacity: 0.92;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-shifts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px;
+}
+
+.schedule-shift-cell {
+  border: 1.5px solid var(--border);
+  background: var(--surface-subtle);
+  border-radius: 12px;
+  padding: 7px 6px;
+  min-height: 78px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  cursor: pointer;
+  text-align: right;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+
+.schedule-shift-cell:active {
+  transform: scale(0.98);
+}
+
+.schedule-shift-cell.has-me {
+  background: #edf4ff;
+  border-color: var(--blue);
+}
+
+.schedule-shift-cell.is-cancelled {
+  background: #f1f5f9;
+  border-style: dashed;
+  opacity: 0.7;
+}
+
+.shift-cell-title {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.shift-cell-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-content: flex-start;
+  flex: 1;
+}
+
+.escort-pill {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.escort-pill.is-me {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #ffffff;
+}
+
+.shift-cell-empty {
+  font-size: 0.73rem;
+  color: var(--ink-faint);
+  font-weight: 600;
+}
+
+.shift-cell-cancelled {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  font-weight: 700;
+}
+
+/* WhatsApp Share Card */
+.share-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.btn-whatsapp {
+  border: none;
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  background: #16a34a;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+/* Escort Shift Picker Sheet */
+.btn-self-assign {
+  border: none;
+  border-radius: 13px;
+  padding: 13px 16px;
+  font-size: 0.96rem;
+  font-weight: 800;
+  background: var(--navy);
+  color: #ffffff;
+  cursor: pointer;
+  margin-bottom: 14px;
+}
+
+.btn-self-assign.assigned {
+  background: var(--red-bg);
+  color: var(--red-dark);
+  border: 1.5px solid var(--red-border);
+}
+
+.sched-section {
+  margin-bottom: 12px;
+}
+
+.sched-section label {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-bottom: 6px;
+}
+
+.assigned-chips,
+.team-pick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.assigned-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--navy);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.assigned-chip button {
+  border: none;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  font-size: 0.72rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.team-pick-chip {
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.team-pick-chip.picked {
+  background: var(--blue-bg);
+  border-color: var(--blue);
+  color: #1d4ed8;
+}
+
+.sched-custom-form {
+  margin-bottom: 12px;
+}
+
+.sched-custom-form input {
+  flex: 1;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 0.9rem;
+}
+
+.btn-alarm {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  border: 1.5px solid var(--amber);
+  border-radius: 12px;
+  padding: 11px 14px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.sched-sheet-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sched-sheet-footer .btn-primary {
+  flex: 1;
+}
+
+@media (max-width: 390px) {
+  .date-display {
+    padding: 2px 4px;
+    gap: 4px;
+  }
+  .date-day {
+    font-size: 0.84rem;
+  }
+  .date-num {
+    font-size: 0.78rem;
+  }
+  .shift-btn {
+    padding: 6px 7px;
+    font-size: 0.73rem;
+  }
+}
+
 @media (max-width: 375px) {
   .bus-chassis {
     padding: 10px 5px 12px;

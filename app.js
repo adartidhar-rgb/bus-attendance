@@ -1,12 +1,15 @@
 import {
   ADMIN_EMAIL,
+  BUS_SHIFTS,
   DAY_NAMES_HE,
   DAY_SHORT_HE,
   DEFAULT_BUS_ROWS,
+  DEFAULT_ESCORT_NAMES,
+  ESCORT_ROWS,
   QUICK_ABSENCE_NOTES,
   SCHOOL_DAYS,
 } from './data.js';
-import { BusStore } from './store.js';
+import { BusStore, getAttendanceKey, normalizeEmail } from './store.js';
 
 const COL_LABELS = {
   lw: 'שמאל חלון',
@@ -16,9 +19,12 @@ const COL_LABELS = {
   rw: 'ימין חלון',
 };
 
+const APP_PUBLIC_URL = 'https://adartidhar-rgb.github.io/bus-attendance/';
+const FIT_MODE_KEY = 'bus_app_fit_mode_v1';
+
 const store = new BusStore();
 
-/* ==================== DATE HELPERS (ISRAEL TIME) ==================== */
+/* ==================== DATE & SHIFT HELPERS (ISRAEL TIME) ==================== */
 function getTodayIsraelKey() {
   try {
     return new Intl.DateTimeFormat('en-CA', {
@@ -36,22 +42,50 @@ function getTodayIsraelKey() {
   }
 }
 
+function getIsraelHour() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jerusalem',
+      hour: '2-digit',
+      hour12: false,
+    }).formatToParts(new Date());
+    const h = Number(parts.find((p) => p.type === 'hour')?.value);
+    return Number.isNaN(h) ? new Date().getHours() : h;
+  } catch {
+    return new Date().getHours();
+  }
+}
+
+// Before 08:00 Israel time -> morning; from 08:00 onward -> afternoon
+function getDefaultShiftIsrael() {
+  return getIsraelHour() < 8 ? 'morning' : 'afternoon';
+}
+
 function parseDateKey(dateKey) {
   const [y, m, d] = dateKey.split('-').map(Number);
   return new Date(y, m - 1, d);
 }
 
-function shiftDateKey(dateKey, deltaDays) {
-  const dt = parseDateKey(dateKey);
-  dt.setDate(dt.getDate() + deltaDays);
+function formatDateKey(dt) {
   const y = dt.getFullYear();
   const m = String(dt.getMonth() + 1).padStart(2, '0');
   const d = String(dt.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
 
+function shiftDateKey(dateKey, deltaDays) {
+  const dt = parseDateKey(dateKey);
+  dt.setDate(dt.getDate() + deltaDays);
+  return formatDateKey(dt);
+}
+
 function getWeekday(dateKey) {
   return parseDateKey(dateKey).getDay(); // 0=Sun..6=Sat
+}
+
+function getWeekSundayKey(dateKey) {
+  const day = getWeekday(dateKey);
+  return shiftDateKey(dateKey, -day);
 }
 
 function formatDateShort(dateKey) {
@@ -71,12 +105,31 @@ function formatTimeHe(ts) {
   }
 }
 
+function buildMorningCalendarUrl(dateKey) {
+  const compact = dateKey.replace(/-/g, '');
+  const title = encodeURIComponent('הסעת בוקר — להיות בתחנה ב-07:15 🚌');
+  const details = encodeURIComponent(
+    'תזכורת להסעת בוקר! יש להיות בתחנת ההסעה ב-07:15. לא לשכוח לקום, שיהיה בהצלחה!\n' +
+      APP_PUBLIC_URL
+  );
+  return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${compact}T071500/${compact}T074500&ctz=Asia/Jerusalem&details=${details}`;
+}
+
 /* ==================== UI STATE ==================== */
-const FIT_MODE_KEY = 'bus_app_fit_mode_v1';
+const initialDate = getTodayIsraelKey();
+const initialWeekday = getWeekday(initialDate);
+const initialHashTab = window.location.hash === '#schedule' ? 'schedule' : 'bus';
+// On Fri/Sat (or Thursday deep-link #schedule), default to the upcoming Sun-Thu week
+const initialScheduleWeek =
+  initialWeekday >= 5 || (initialHashTab === 'schedule' && initialWeekday === 4)
+    ? shiftDateKey(getWeekSundayKey(initialDate), 7)
+    : getWeekSundayKey(initialDate);
 
 const ui = {
-  activeTab: 'bus', // 'bus' | 'clubs' | 'team'
-  dateKey: getTodayIsraelKey(),
+  activeTab: initialHashTab, // 'bus' | 'clubs' | 'schedule' | 'team'
+  dateKey: initialDate,
+  shift: getDefaultShiftIsrael(), // 'morning' | 'afternoon'
+  scheduleWeekId: initialScheduleWeek,
   filter: 'all', // 'all' | 'missing' | 'club' | 'absent'
   search: '',
   fitMode: (() => {
@@ -90,10 +143,9 @@ const ui = {
   swapSourceId: null,
   activeChildSeatId: null,
   editingSeatId: null,
-  selectedClubDay: (() => {
-    const d = getWeekday(getTodayIsraelKey());
-    return SCHOOL_DAYS.includes(d) ? d : 0;
-  })(),
+  selectedClubDay: SCHOOL_DAYS.includes(initialWeekday) ? initialWeekday : 0,
+  // Escort shift picker modal draft state
+  editingSchedCell: null, // { weekId, dayIdx, rowId, dateKey, people: [{name, email}], cancelled: bool }
 };
 
 /* ==================== DOM REFERENCES ==================== */
@@ -119,10 +171,13 @@ const els = {
   dateDayName: $('date-day-name'),
   dateFormatted: $('date-formatted'),
   todayBadge: $('today-badge'),
+  shiftMorningBtn: $('shift-morning-btn'),
+  shiftAfternoonBtn: $('shift-afternoon-btn'),
 
   statArrived: $('stat-arrived'),
   statMissing: $('stat-missing'),
   statClub: $('stat-club'),
+  statClubChip: $('stat-club-chip'),
   statAbsent: $('stat-absent'),
 
   editSeatsBtn: $('edit-seats-btn'),
@@ -130,11 +185,15 @@ const els = {
   editModeTitle: $('edit-mode-title'),
   editModeDesc: $('edit-mode-desc'),
   weekendNotice: $('weekend-notice'),
+  busEscortsStrip: $('bus-escorts-strip'),
+  busEscortsNames: $('bus-escorts-names'),
+  legendClubItem: $('legend-club-item'),
 
   busSeatsGrid: $('bus-seats-grid'),
 
   tabBus: $('tab-bus'),
   tabClubs: $('tab-clubs'),
+  tabSchedule: $('tab-schedule'),
   tabTeam: $('tab-team'),
 
   clubsDayTabs: $('clubs-day-tabs'),
@@ -142,13 +201,18 @@ const els = {
   clubsSelectedDayLabel: $('clubs-selected-day-label'),
   clubAddChildSelect: $('club-add-child-select'),
 
+  // Escorts schedule tab
+  scheduleRulesWarning: $('schedule-rules-warning'),
+  weekRangeLabel: $('week-range-label'),
+  weekRelPill: $('week-rel-pill'),
+  scheduleBoard: $('schedule-board'),
+
   pendingRequestsSection: $('pending-requests-section'),
   pendingRequestsList: $('pending-requests-list'),
   approvedStaffList: $('approved-staff-list'),
   pendingCountBadge: $('pending-count-badge'),
 
   userMenuBtn: $('user-menu-btn'),
-  userInitials: $('user-initials'),
 
   // Child Status Sheet
   childSheetBackdrop: $('child-sheet-backdrop'),
@@ -167,6 +231,17 @@ const els = {
   editSeatName: $('edit-seat-name'),
   editClubsField: $('edit-clubs-field'),
   editClubDays: $('edit-club-days'),
+
+  // Escort Shift Picker Sheet
+  scheduleSheetBackdrop: $('schedule-sheet-backdrop'),
+  schedSheetTitle: $('sched-sheet-title'),
+  schedSheetMeta: $('sched-sheet-meta'),
+  schedSelfBtn: $('sched-self-btn'),
+  schedAssignedList: $('sched-assigned-list'),
+  schedTeamChips: $('sched-team-chips'),
+  schedCustomInput: $('sched-custom-input'),
+  schedAlarmLink: $('sched-alarm-link'),
+  schedCancelShiftBtn: $('sched-cancel-shift-btn'),
 
   // User & Setup Modals
   userModalBackdrop: $('user-modal-backdrop'),
@@ -190,15 +265,21 @@ function showToast(msg) {
 }
 
 /* ==================== EFFECTIVE CHILD STATUS ==================== */
-function getEffectiveStatus(seat, dateKey) {
-  const dayAttendance = store.state.attendanceByDate[dateKey] || {};
+function getEffectiveStatus(seat, dateKey, shift) {
+  const attKey = getAttendanceKey(dateKey, shift);
+  const dayAttendance = store.state.attendanceByKey[attKey] || {};
   const explicit = dayAttendance[seat.id];
   const weekday = getWeekday(dateKey);
-  const hasAutoClub = Array.isArray(seat.clubDays) && seat.clubDays.includes(weekday);
+  const shiftHasClubs = BUS_SHIFTS[shift]?.hasClubs ?? true;
+  const hasAutoClub =
+    shiftHasClubs && Array.isArray(seat.clubDays) && seat.clubDays.includes(weekday);
 
   if (explicit && explicit.state) {
+    // In morning shift, ignore any club state if somehow present
+    const resolvedState =
+      !shiftHasClubs && explicit.state === 'club' ? 'pending' : explicit.state;
     return {
-      state: explicit.state,
+      state: resolvedState,
       auto: false,
       hasAutoClub,
       note: explicit.note || '',
@@ -228,11 +309,28 @@ function getEffectiveStatus(seat, dateKey) {
   };
 }
 
+function getCurrentUserRosterIdentity() {
+  const u = store.state.user;
+  if (!u) return { name: '', email: '' };
+  const email = normalizeEmail(u.email);
+  // Look up registered staff name if available
+  const staffMatch = store.state.approvedStaff.find((s) => normalizeEmail(s.email) === email);
+  const name =
+    (staffMatch?.name || u.displayName || email.split('@')[0] || '').trim();
+  return { name, email };
+}
+
+function isSamePerson(a, b) {
+  const emailA = normalizeEmail(a?.email);
+  const emailB = normalizeEmail(b?.email);
+  if (emailA && emailB) return emailA === emailB;
+  return (a?.name || '').trim() === (b?.name || '').trim();
+}
+
 /* ==================== MAIN RENDER ==================== */
 function render() {
   const { authStatus, mode, user, authError } = store.state;
 
-  // Screen gating
   els.authScreen.classList.toggle('hidden', authStatus !== 'signed_out');
   els.pendingScreen.classList.toggle('hidden', authStatus !== 'pending_approval');
   els.appShell.classList.toggle('hidden', authStatus !== 'authorized');
@@ -256,19 +354,16 @@ function render() {
 
   const isAdmin = Boolean(user?.isAdmin);
 
-  // If user is not admin, ensure edit mode & team tab are closed
   if (!isAdmin) {
     ui.editMode = false;
     ui.swapSourceId = null;
     if (ui.activeTab === 'team') ui.activeTab = 'bus';
   }
 
-  // Toggle admin-only elements
   document.querySelectorAll('.admin-only').forEach((el) => {
     el.classList.toggle('hidden', !isAdmin);
   });
 
-  // Demo banner & sync status
   const isLocal = mode === 'local';
   els.demoBanner.classList.toggle('hidden', !isLocal);
   els.syncDot.classList.toggle('local', isLocal);
@@ -277,7 +372,6 @@ function render() {
     els.demoRoleToggle.textContent = isAdmin ? 'תצוגה: מנהל' : 'תצוגה: מדריך';
   }
 
-  // User avatar
   if (user?.photoURL) {
     els.userMenuBtn.innerHTML = `<img src="${escapeHtml(user.photoURL)}" alt="" referrerpolicy="no-referrer" />`;
   } else {
@@ -285,7 +379,6 @@ function render() {
     els.userMenuBtn.innerHTML = `<span>${escapeHtml(initial)}</span>`;
   }
 
-  // Pending requests badge
   const reqCount = store.state.accessRequests.length;
   els.pendingCountBadge.textContent = String(reqCount);
   els.pendingCountBadge.classList.toggle('hidden', reqCount === 0);
@@ -293,10 +386,10 @@ function render() {
   // Tabs visibility
   els.tabBus.classList.toggle('hidden', ui.activeTab !== 'bus');
   els.tabClubs.classList.toggle('hidden', ui.activeTab !== 'clubs');
+  els.tabSchedule.classList.toggle('hidden', ui.activeTab !== 'schedule');
   els.tabTeam.classList.toggle('hidden', ui.activeTab !== 'team');
   els.busControls.classList.toggle('hidden', ui.activeTab !== 'bus');
 
-  // Fit-all-on-screen mode (applies only on bus tab)
   const fitActive = ui.fitMode && ui.activeTab === 'bus';
   els.appShell.classList.toggle('fit-mode', fitActive);
   els.fitModeBtn.classList.toggle('hidden', ui.activeTab !== 'bus');
@@ -315,11 +408,12 @@ function render() {
     renderBusGrid();
   } else if (ui.activeTab === 'clubs') {
     renderClubsTab();
+  } else if (ui.activeTab === 'schedule') {
+    renderScheduleTab();
   } else if (ui.activeTab === 'team' && isAdmin) {
     renderTeamTab();
   }
 
-  // Refresh open child sheet if open (for real-time updates from other staff!)
   if (ui.activeChildSeatId && !els.childSheetBackdrop.classList.contains('hidden')) {
     populateChildSheet(ui.activeChildSeatId);
   }
@@ -328,10 +422,37 @@ function render() {
 function renderDateHeader() {
   const weekday = getWeekday(ui.dateKey);
   const isToday = ui.dateKey === getTodayIsraelKey();
+  const isMorning = ui.shift === 'morning';
+
   els.dateDayName.textContent = `יום ${DAY_NAMES_HE[weekday]}`;
   els.dateFormatted.textContent = formatDateShort(ui.dateKey);
   els.todayBadge.classList.toggle('hidden', !isToday);
-  els.weekendNotice.classList.toggle('hidden', SCHOOL_DAYS.includes(weekday));
+
+  els.shiftMorningBtn.classList.toggle('active', isMorning);
+  els.shiftAfternoonBtn.classList.toggle('active', !isMorning);
+
+  // In morning mode, disable club filter & hide club legend
+  els.statClubChip.classList.toggle('club-disabled', isMorning);
+  if (isMorning && ui.filter === 'club') {
+    ui.filter = 'all';
+  }
+  els.legendClubItem.classList.toggle('hidden', isMorning);
+
+  els.weekendNotice.classList.toggle('hidden', isMorning || SCHOOL_DAYS.includes(weekday));
+
+  // Show assigned escorts for this date & shift if scheduled
+  const weekId = getWeekSundayKey(ui.dateKey);
+  const weekCells = store.state.schedulesByWeek[weekId] || {};
+  const cellKey = `${weekday}_${ui.shift}`;
+  const cell = weekCells[cellKey];
+  const people = cell?.cancelled ? [] : cell?.people || [];
+
+  if (SCHOOL_DAYS.includes(weekday) && people.length > 0) {
+    els.busEscortsNames.textContent = people.map((p) => p.name).join(', ');
+    els.busEscortsStrip.classList.remove('hidden');
+  } else {
+    els.busEscortsStrip.classList.add('hidden');
+  }
 
   // Edit mode banner
   els.editModeBanner.classList.toggle('hidden', !ui.editMode);
@@ -414,8 +535,7 @@ function renderBusGrid() {
           card.innerHTML += '<span class="seat-edit-pill">+ הוסף</span>';
         }
       } else {
-        // Child seat
-        const eff = getEffectiveStatus(seat, ui.dateKey);
+        const eff = getEffectiveStatus(seat, ui.dateKey, ui.shift);
         if (eff.state === 'arrived') {
           arrived++;
           expected++;
@@ -430,7 +550,6 @@ function renderBusGrid() {
 
         card.classList.add(`state-${eff.state}`);
 
-        // Apply active filter or search dimming
         const matchesSearch = !searchNorm || seat.name.toLowerCase().includes(searchNorm);
         let matchesFilter = true;
         if (ui.filter === 'missing') matchesFilter = eff.state === 'pending';
@@ -492,10 +611,9 @@ function renderBusGrid() {
   els.busSeatsGrid.innerHTML = '';
   els.busSeatsGrid.appendChild(frag);
 
-  // Update live counters
   els.statArrived.textContent = `${arrived}/${expected}`;
   els.statMissing.textContent = String(missing);
-  els.statClub.textContent = String(club);
+  els.statClub.textContent = ui.shift === 'morning' ? '—' : String(club);
   els.statAbsent.textContent = String(absent);
 
   document.querySelectorAll('.stat-chip').forEach((chip) => {
@@ -515,7 +633,6 @@ function renderClubsTab() {
   const seats = Object.values(store.state.seats).filter((s) => s.type === 'child' && s.name);
   const isAdmin = Boolean(store.state.user?.isAdmin);
 
-  // Render Sun-Thu tabs with counts
   els.clubsDayTabs.innerHTML = '';
   for (const dayIdx of SCHOOL_DAYS) {
     const count = seats.filter((s) => (s.clubDays || []).includes(dayIdx)).length;
@@ -567,7 +684,6 @@ function renderClubsTab() {
     }
   }
 
-  // Populate Admin Add dropdown
   if (isAdmin) {
     const eligible = seats
       .filter((s) => !(s.clubDays || []).includes(ui.selectedClubDay))
@@ -584,11 +700,234 @@ function renderClubsTab() {
   }
 }
 
+/* ==================== ESCORTS SCHEDULE TAB ==================== */
+function renderScheduleTab() {
+  const weekId = ui.scheduleWeekId;
+  const thuDate = shiftDateKey(weekId, 4);
+  const todayKey = getTodayIsraelKey();
+  const thisWeekId = getWeekSundayKey(todayKey);
+  const nextWeekId = shiftDateKey(thisWeekId, 7);
+
+  els.scheduleRulesWarning.classList.toggle('hidden', !store.state.schedulePermissionError);
+  els.weekRangeLabel.textContent = `${formatDateShort(weekId)} – ${formatDateShort(thuDate)}`;
+
+  if (weekId === thisWeekId) {
+    els.weekRelPill.textContent = 'השבוע';
+    els.weekRelPill.classList.remove('hidden');
+  } else if (weekId === nextWeekId) {
+    els.weekRelPill.textContent = 'שבוע הבא';
+    els.weekRelPill.classList.remove('hidden');
+  } else {
+    els.weekRelPill.classList.add('hidden');
+  }
+
+  const weekCells = store.state.schedulesByWeek[weekId] || {};
+  const me = getCurrentUserRosterIdentity();
+
+  const frag = document.createDocumentFragment();
+
+  for (const dayIdx of SCHOOL_DAYS) {
+    const dayDateKey = shiftDateKey(weekId, dayIdx);
+    const isToday = dayDateKey === todayKey;
+
+    const dayCard = document.createElement('div');
+    dayCard.className = `schedule-day-card${isToday ? ' is-today' : ''}`;
+
+    const head = document.createElement('div');
+    head.className = `schedule-day-head day-color-${dayIdx}`;
+    head.innerHTML = `
+      <span>יום ${DAY_NAMES_HE[dayIdx]}${isToday ? ' • היום' : ''}</span>
+      <span class="schedule-day-date">${formatDateShort(dayDateKey)}</span>
+    `;
+    dayCard.appendChild(head);
+
+    const grid = document.createElement('div');
+    grid.className = 'schedule-shifts-grid';
+
+    for (const row of ESCORT_ROWS) {
+      const cellKey = `${dayIdx}_${row.id}`;
+      const cell = weekCells[cellKey] || { people: [], cancelled: false };
+      const people = cell.cancelled ? [] : cell.people || [];
+      const hasMe = people.some((p) => isSamePerson(p, me));
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `schedule-shift-cell${hasMe ? ' has-me' : ''}${cell.cancelled ? ' is-cancelled' : ''}`;
+      btn.dataset.dayIdx = String(dayIdx);
+      btn.dataset.rowId = row.id;
+
+      let bodyHtml = '';
+      if (cell.cancelled) {
+        bodyHtml = '<span class="shift-cell-cancelled">אין הסעה</span>';
+      } else if (people.length === 0) {
+        bodyHtml = '<span class="shift-cell-empty">+ שבץ מלווים</span>';
+      } else {
+        bodyHtml = people
+          .map(
+            (p) =>
+              `<span class="escort-pill${isSamePerson(p, me) ? ' is-me' : ''}">${escapeHtml(p.name)}</span>`
+          )
+          .join('');
+      }
+
+      btn.innerHTML = `
+        <span class="shift-cell-title">
+          <span>${escapeHtml(row.label)}</span>
+        </span>
+        <div class="shift-cell-people">${bodyHtml}</div>
+      `;
+
+      btn.addEventListener('click', () => openScheduleSheet(weekId, dayIdx, row.id));
+      grid.appendChild(btn);
+    }
+
+    dayCard.appendChild(grid);
+    frag.appendChild(dayCard);
+  }
+
+  els.scheduleBoard.innerHTML = '';
+  els.scheduleBoard.appendChild(frag);
+}
+
+function getTeamRosterCandidates() {
+  const map = new Map();
+  const add = (name, email) => {
+    const cleanName = (name || '').trim();
+    const cleanEmail = normalizeEmail(email);
+    if (!cleanName) return;
+    const key = cleanEmail || cleanName;
+    if (!map.has(key)) {
+      map.set(key, { name: cleanName, email: cleanEmail });
+    }
+  };
+
+  // Current logged-in user first
+  const me = getCurrentUserRosterIdentity();
+  if (me.name) add(me.name, me.email);
+
+  // Admin
+  add('אדר', ADMIN_EMAIL);
+
+  // Approved staff from Firebase
+  for (const s of store.state.approvedStaff) {
+    add(s.name || s.email.split('@')[0], s.email);
+  }
+
+  // Default team names from the Excel (only if not already matched by name)
+  const existingNames = new Set(Array.from(map.values()).map((v) => v.name));
+  for (const defName of DEFAULT_ESCORT_NAMES) {
+    if (!existingNames.has(defName)) {
+      add(defName, '');
+    }
+  }
+
+  return Array.from(map.values());
+}
+
+function openScheduleSheet(weekId, dayIdx, rowId) {
+  const rowDef = ESCORT_ROWS.find((r) => r.id === rowId);
+  const dateKey = shiftDateKey(weekId, dayIdx);
+  const weekCells = store.state.schedulesByWeek[weekId] || {};
+  const existing = weekCells[`${dayIdx}_${rowId}`] || { people: [], cancelled: false };
+
+  ui.editingSchedCell = {
+    weekId,
+    dayIdx,
+    rowId,
+    dateKey,
+    people: (existing.people || []).map((p) => ({ name: p.name, email: p.email || '' })),
+    cancelled: Boolean(existing.cancelled),
+  };
+
+  els.schedSheetTitle.textContent = rowDef?.label || '';
+  els.schedSheetMeta.textContent = `יום ${DAY_NAMES_HE[dayIdx]} • ${formatDateShort(dateKey)}${rowDef?.timeHint ? ` • התייצבות ${rowDef.timeHint}` : ''}`;
+  els.schedCustomInput.value = '';
+
+  renderScheduleSheetContent();
+  els.scheduleSheetBackdrop.classList.remove('hidden');
+}
+
+function renderScheduleSheetContent() {
+  const draft = ui.editingSchedCell;
+  if (!draft) return;
+
+  const me = getCurrentUserRosterIdentity();
+  const amAssigned = !draft.cancelled && draft.people.some((p) => isSamePerson(p, me));
+
+  // 1-tap Self Assign button
+  els.schedSelfBtn.classList.toggle('assigned', amAssigned);
+  els.schedSelfBtn.textContent = amAssigned
+    ? `✕ הסר אותי (${me.name}) מהמשמרת`
+    : `+ שבץ אותי (${me.name})`;
+
+  // Assigned chips
+  els.schedAssignedList.innerHTML = '';
+  if (draft.cancelled) {
+    els.schedAssignedList.innerHTML = '<span class="shift-cell-cancelled">מסומן: אין הסעה ביום זה</span>';
+  } else if (draft.people.length === 0) {
+    els.schedAssignedList.innerHTML = '<span class="shift-cell-empty">עדיין לא שובצו מלווים</span>';
+  } else {
+    draft.people.forEach((person, idx) => {
+      const chip = document.createElement('span');
+      chip.className = 'assigned-chip';
+      chip.innerHTML = `<span>${escapeHtml(person.name)}</span><button type="button" aria-label="הסר ${escapeHtml(person.name)}">✕</button>`;
+      chip.querySelector('button').addEventListener('click', () => {
+        draft.people.splice(idx, 1);
+        renderScheduleSheetContent();
+      });
+      els.schedAssignedList.appendChild(chip);
+    });
+  }
+
+  // Team multi-pick chips
+  const candidates = getTeamRosterCandidates();
+  els.schedTeamChips.innerHTML = '';
+  for (const cand of candidates) {
+    const picked = !draft.cancelled && draft.people.some((p) => isSamePerson(p, cand));
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `team-pick-chip${picked ? ' picked' : ''}`;
+    btn.textContent = picked ? `✓ ${cand.name}` : `+ ${cand.name}`;
+    btn.addEventListener('click', () => {
+      draft.cancelled = false;
+      const idx = draft.people.findIndex((p) => isSamePerson(p, cand));
+      if (idx >= 0) {
+        draft.people.splice(idx, 1);
+      } else {
+        draft.people.push({ name: cand.name, email: cand.email });
+      }
+      renderScheduleSheetContent();
+    });
+    els.schedTeamChips.appendChild(btn);
+  }
+
+  // Morning Calendar Alarm button
+  const showAlarm = draft.rowId === 'morning' && !draft.cancelled;
+  els.schedAlarmLink.classList.toggle('hidden', !showAlarm);
+  if (showAlarm) {
+    els.schedAlarmLink.href = buildMorningCalendarUrl(draft.dateKey);
+  }
+
+  // Cancel shift button state
+  els.schedCancelShiftBtn.textContent = draft.cancelled
+    ? 'בטל ״אין הסעה״'
+    : 'סמן ״אין הסעה״ (---)';
+}
+
+function closeScheduleSheet() {
+  ui.editingSchedCell = null;
+  els.scheduleSheetBackdrop.classList.add('hidden');
+}
+
+function shareWhatsAppText(text) {
+  const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  window.open(url, '_blank', 'noopener');
+}
+
 /* ==================== TEAM TAB (ADMIN ONLY) ==================== */
 function renderTeamTab() {
   const { accessRequests, approvedStaff } = store.state;
 
-  // Pending requests
   els.pendingRequestsSection.classList.toggle('hidden', accessRequests.length === 0);
   els.pendingRequestsList.innerHTML = '';
 
@@ -616,7 +955,6 @@ function renderTeamTab() {
     els.pendingRequestsList.appendChild(row);
   }
 
-  // Approved staff list (always show Admin pinned at top)
   els.approvedStaffList.innerHTML = `
     <div class="team-row">
       <div class="team-row-main">
@@ -658,10 +996,16 @@ function populateChildSheet(seatId) {
   const seat = store.state.seats[seatId];
   if (!seat) return;
 
-  const eff = getEffectiveStatus(seat, ui.dateKey);
+  const isMorning = ui.shift === 'morning';
+  const eff = getEffectiveStatus(seat, ui.dateKey, ui.shift);
+
   els.sheetChildName.textContent = seat.name;
-  els.sheetChildMeta.textContent = `שורה ${seat.row} • ${COL_LABELS[seat.col] || ''}`;
-  els.sheetAutoClubHint.classList.toggle('hidden', !eff.hasAutoClub);
+  els.sheetChildMeta.textContent = `${BUS_SHIFTS[ui.shift].fullLabel} • שורה ${seat.row} • ${COL_LABELS[seat.col] || ''}`;
+  els.sheetAutoClubHint.classList.toggle('hidden', isMorning || !eff.hasAutoClub);
+
+  // Hide "חוג היום" option during morning shift
+  const clubOptBtn = document.querySelector('.status-opt[data-state="club"]');
+  if (clubOptBtn) clubOptBtn.classList.toggle('hidden', isMorning);
 
   if (document.activeElement !== els.sheetNoteInput) {
     els.sheetNoteInput.value = eff.note || '';
@@ -706,7 +1050,6 @@ function openSeatEditor(seatId) {
   toggleFields();
   els.editSeatType.onchange = toggleFields;
 
-  // Render weekday toggles for this child
   const selectedDays = new Set(seat.clubDays || []);
   els.editClubDays.innerHTML = '';
   for (const dayIdx of SCHOOL_DAYS) {
@@ -731,11 +1074,9 @@ function closeSeatEditor() {
 
 /* ==================== EVENT BINDINGS ==================== */
 function bindEvents() {
-  // Auth buttons
   $('google-signin-btn').addEventListener('click', () => store.signInWithGoogle());
   $('pending-signout-btn').addEventListener('click', () => store.signOut());
 
-  // Demo controls
   els.demoRoleToggle.addEventListener('click', () => {
     store.toggleDemoRole();
     showToast(store.state.user?.isAdmin ? 'עברת לתצוגת מנהל' : 'עברת לתצוגת מדריך (צוות)');
@@ -779,26 +1120,41 @@ function bindEvents() {
     renderBusGrid();
   });
 
-  // Date navigation
-  $('prev-day-btn').addEventListener('click', () => {
-    ui.dateKey = shiftDateKey(ui.dateKey, -1);
-    store.subscribeAttendanceDate(ui.dateKey);
+  // Date & Shift navigation
+  const updateBusDate = (nextDateKey) => {
+    ui.dateKey = nextDateKey;
+    store.subscribeAttendance(ui.dateKey, ui.shift);
+    store.subscribeBusWeek(getWeekSundayKey(ui.dateKey));
+  };
+
+  $('prev-day-btn').addEventListener('click', () => updateBusDate(shiftDateKey(ui.dateKey, -1)));
+  $('next-day-btn').addEventListener('click', () => updateBusDate(shiftDateKey(ui.dateKey, 1)));
+  $('today-btn').addEventListener('click', () => updateBusDate(getTodayIsraelKey()));
+
+  els.shiftMorningBtn.addEventListener('click', () => {
+    if (ui.shift === 'morning') return;
+    ui.shift = 'morning';
+    store.subscribeAttendance(ui.dateKey, ui.shift);
   });
 
-  $('next-day-btn').addEventListener('click', () => {
-    ui.dateKey = shiftDateKey(ui.dateKey, 1);
-    store.subscribeAttendanceDate(ui.dateKey);
+  els.shiftAfternoonBtn.addEventListener('click', () => {
+    if (ui.shift === 'afternoon') return;
+    ui.shift = 'afternoon';
+    store.subscribeAttendance(ui.dateKey, ui.shift);
   });
 
-  $('today-btn').addEventListener('click', () => {
-    ui.dateKey = getTodayIsraelKey();
-    store.subscribeAttendanceDate(ui.dateKey);
+  els.busEscortsStrip.addEventListener('click', () => {
+    ui.scheduleWeekId = getWeekSundayKey(ui.dateKey);
+    ui.activeTab = 'schedule';
+    store.subscribeScheduleWeek(ui.scheduleWeekId);
+    render();
   });
 
   // Filter chips
   document.querySelectorAll('.stat-chip').forEach((chip) => {
     chip.addEventListener('click', () => {
       const target = chip.dataset.filter;
+      if (target === 'club' && ui.shift === 'morning') return;
       ui.filter = ui.filter === target ? 'all' : target;
       renderBusGrid();
     });
@@ -819,7 +1175,7 @@ function bindEvents() {
     render();
   });
 
-  // Bus grid interactions (event delegation)
+  // Bus grid interactions
   els.busSeatsGrid.addEventListener('click', async (e) => {
     const card = e.target.closest('.seat-card');
     if (!card) return;
@@ -827,7 +1183,6 @@ function bindEvents() {
     const seat = store.state.seats[seatId];
     if (!seat) return;
 
-    // Admin Seat Edit mode
     if (ui.editMode && store.state.user?.isAdmin) {
       if (ui.swapSourceId) {
         if (ui.swapSourceId === seatId) {
@@ -850,20 +1205,18 @@ function bindEvents() {
 
     const sqBtn = e.target.closest('[data-action="toggle-check"]');
     if (sqBtn) {
-      const eff = getEffectiveStatus(seat, ui.dateKey);
+      const eff = getEffectiveStatus(seat, ui.dateKey, ui.shift);
       if (eff.state === 'pending') {
-        await store.setSeatAttendance(ui.dateKey, seatId, 'arrived', eff.note);
+        await store.setSeatAttendance(ui.dateKey, ui.shift, seatId, 'arrived', eff.note);
         if (navigator.vibrate) navigator.vibrate(12);
       } else if (eff.state === 'arrived') {
-        await store.setSeatAttendance(ui.dateKey, seatId, 'pending', eff.note);
+        await store.setSeatAttendance(ui.dateKey, ui.shift, seatId, 'pending', eff.note);
       } else {
-        // Club or Parent-Absent: open sheet to avoid accidental overwrite
         openChildSheet(seatId);
       }
       return;
     }
 
-    // Tapping child's name or card opens full status & note sheet
     openChildSheet(seatId);
   });
 
@@ -884,7 +1237,7 @@ function bindEvents() {
       const nextState = btn.dataset.state;
       const note = els.sheetNoteInput.value;
       const seat = store.state.seats[ui.activeChildSeatId];
-      await store.setSeatAttendance(ui.dateKey, ui.activeChildSeatId, nextState, note);
+      await store.setSeatAttendance(ui.dateKey, ui.shift, ui.activeChildSeatId, nextState, note);
       showToast(`${seat?.name || ''}: ${statusLabelHe(nextState)}`);
       closeChildSheet();
     });
@@ -893,9 +1246,10 @@ function bindEvents() {
   $('save-note-btn').addEventListener('click', async () => {
     if (!ui.activeChildSeatId) return;
     const seat = store.state.seats[ui.activeChildSeatId];
-    const eff = getEffectiveStatus(seat, ui.dateKey);
+    const eff = getEffectiveStatus(seat, ui.dateKey, ui.shift);
     await store.setSeatAttendance(
       ui.dateKey,
+      ui.shift,
       ui.activeChildSeatId,
       eff.state,
       els.sheetNoteInput.value
@@ -938,6 +1292,134 @@ function bindEvents() {
     if (e.target === els.seatEditBackdrop) closeSeatEditor();
   });
 
+  // Escorts schedule week navigation
+  $('prev-week-btn').addEventListener('click', () => {
+    ui.scheduleWeekId = shiftDateKey(ui.scheduleWeekId, -7);
+    store.subscribeScheduleWeek(ui.scheduleWeekId);
+  });
+
+  $('next-week-btn').addEventListener('click', () => {
+    ui.scheduleWeekId = shiftDateKey(ui.scheduleWeekId, 7);
+    store.subscribeScheduleWeek(ui.scheduleWeekId);
+  });
+
+  $('current-week-btn').addEventListener('click', () => {
+    ui.scheduleWeekId = getWeekSundayKey(getTodayIsraelKey());
+    store.subscribeScheduleWeek(ui.scheduleWeekId);
+  });
+
+  // Escort shift picker sheet events
+  els.schedSelfBtn.addEventListener('click', () => {
+    const draft = ui.editingSchedCell;
+    if (!draft) return;
+    const me = getCurrentUserRosterIdentity();
+    if (!me.name) return;
+    draft.cancelled = false;
+    const idx = draft.people.findIndex((p) => isSamePerson(p, me));
+    if (idx >= 0) {
+      draft.people.splice(idx, 1);
+    } else {
+      draft.people.push({ name: me.name, email: me.email });
+    }
+    renderScheduleSheetContent();
+  });
+
+  $('sched-custom-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const draft = ui.editingSchedCell;
+    if (!draft) return;
+    const name = els.schedCustomInput.value.trim();
+    if (!name) return;
+    draft.cancelled = false;
+    if (!draft.people.some((p) => p.name === name)) {
+      draft.people.push({ name, email: '' });
+    }
+    els.schedCustomInput.value = '';
+    renderScheduleSheetContent();
+  });
+
+  els.schedCancelShiftBtn.addEventListener('click', () => {
+    const draft = ui.editingSchedCell;
+    if (!draft) return;
+    draft.cancelled = !draft.cancelled;
+    if (draft.cancelled) draft.people = [];
+    renderScheduleSheetContent();
+  });
+
+  $('sched-save-btn').addEventListener('click', async () => {
+    const draft = ui.editingSchedCell;
+    if (!draft) return;
+    try {
+      await store.setScheduleCell(
+        draft.weekId,
+        `${draft.dayIdx}_${draft.rowId}`,
+        draft.people,
+        draft.cancelled
+      );
+      showToast('השיבוץ נשמר לכל הצוות');
+      closeScheduleSheet();
+    } catch (err) {
+      console.error(err);
+      showToast('שגיאת שמירה — בדוק ש-Firestore Rules עודכנו');
+    }
+  });
+
+  $('close-sched-sheet').addEventListener('click', closeScheduleSheet);
+  els.scheduleSheetBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.scheduleSheetBackdrop) closeScheduleSheet();
+  });
+
+  // WhatsApp quick shares
+  $('wa-tomorrow-btn').addEventListener('click', () => {
+    const tomorrowKey = shiftDateKey(getTodayIsraelKey(), 1);
+    const tDay = getWeekday(tomorrowKey);
+    const tWeekId = getWeekSundayKey(tomorrowKey);
+    const cells = store.state.schedulesByWeek[tWeekId] || {};
+
+    if (!SCHOOL_DAYS.includes(tDay)) {
+      shareWhatsAppText(
+        `תזכורת לצוות 🚌\nנא למלא את סידור המלווים לשבוע הבא באפליקציה:\n${APP_PUBLIC_URL}#schedule`
+      );
+      return;
+    }
+
+    const lines = [`תזכורת למחר — יום ${DAY_NAMES_HE[tDay]} (${formatDateShort(tomorrowKey)}) 🚌`];
+    for (const row of ESCORT_ROWS) {
+      const cell = cells[`${tDay}_${row.id}`];
+      const val = cell?.cancelled
+        ? 'אין הסעה'
+        : cell?.people?.length
+          ? cell.people.map((p) => p.name).join(', ')
+          : 'טרם שובץ';
+      const hint = row.id === 'morning' ? ' (להיות בתחנה ב-7:15)' : '';
+      lines.push(`• ${row.label}${hint}: ${val}`);
+    }
+    lines.push(`\nלאפליקציה: ${APP_PUBLIC_URL}#schedule`);
+    shareWhatsAppText(lines.join('\n'));
+  });
+
+  $('wa-week-btn').addEventListener('click', () => {
+    const weekId = ui.scheduleWeekId;
+    const thuDate = shiftDateKey(weekId, 4);
+    const cells = store.state.schedulesByWeek[weekId] || {};
+    const lines = [`סידור מלווים לשבוע ${formatDateShort(weekId)}–${formatDateShort(thuDate)} 🚌`];
+    for (const dayIdx of SCHOOL_DAYS) {
+      const dayParts = [];
+      for (const row of ESCORT_ROWS) {
+        const cell = cells[`${dayIdx}_${row.id}`];
+        const names = cell?.cancelled
+          ? '---'
+          : cell?.people?.length
+            ? cell.people.map((p) => p.name).join(', ')
+            : 'חסר';
+        dayParts.push(`${row.label.replace('הסעת ', '').replace('הסעה ', '')}: ${names}`);
+      }
+      lines.push(`*${DAY_NAMES_HE[dayIdx]}:* ${dayParts.join(' | ')}`);
+    }
+    lines.push(`\nלמילוי ועדכון: ${APP_PUBLIC_URL}#schedule`);
+    shareWhatsAppText(lines.join('\n'));
+  });
+
   // Clubs tab add button
   $('club-add-btn').addEventListener('click', async () => {
     if (!store.state.user?.isAdmin) return;
@@ -971,6 +1453,9 @@ function bindEvents() {
         ui.editMode = false;
         ui.swapSourceId = null;
       }
+      if (ui.activeTab === 'schedule') {
+        store.subscribeScheduleWeek(ui.scheduleWeekId);
+      }
       render();
     });
   });
@@ -982,7 +1467,7 @@ function bindEvents() {
     els.accountEmail.textContent = user?.email || '';
     els.accountRolePill.textContent = user?.isAdmin
       ? 'הרשאה: מנהל ההסעה (יכול לשנות מקומות ישיבה, חוגים ולאשר צוות)'
-      : 'הרשאה: איש צוות מאושר (סימון נוכחות והיעדרויות בזמן אמת)';
+      : 'הרשאה: איש צוות מאושר (סימון נוכחות וסידור מלווים בזמן אמת)';
     els.signoutBtn.classList.toggle('hidden', mode !== 'firebase');
     els.userModalBackdrop.classList.remove('hidden');
   });
@@ -995,12 +1480,13 @@ function bindEvents() {
   });
 
   $('reset-day-btn').addEventListener('click', async () => {
-    if (!confirm(`לנקות את כל סימוני הנוכחות של ${formatDateShort(ui.dateKey)}? (החוגים הקבועים יישארו מסומנים אוטומטית)`)) {
+    const shiftLabel = BUS_SHIFTS[ui.shift].fullLabel;
+    if (!confirm(`לנקות את כל סימוני ${shiftLabel} של ${formatDateShort(ui.dateKey)}?`)) {
       return;
     }
-    await store.clearDayAttendance(ui.dateKey);
+    await store.clearDayAttendance(ui.dateKey, ui.shift);
     els.userModalBackdrop.classList.add('hidden');
-    showToast('סימוני היום נוקו');
+    showToast(`סימוני ${shiftLabel} נוקו`);
   });
 
   $('account-setup-btn').addEventListener('click', () => {
@@ -1013,7 +1499,6 @@ function bindEvents() {
     await store.signOut();
   });
 
-  // Setup guide modal
   $('close-setup-modal').addEventListener('click', () => {
     els.setupModalBackdrop.classList.add('hidden');
   });
@@ -1036,7 +1521,7 @@ function escapeHtml(str) {
 /* ==================== BOOTSTRAP ==================== */
 bindEvents();
 store.subscribe(render);
-store.init(ui.dateKey);
+store.init(ui.dateKey, ui.shift, ui.scheduleWeekId);
 
 // Register Service Worker for PWA installability & instant updates
 if ('serviceWorker' in navigator) {

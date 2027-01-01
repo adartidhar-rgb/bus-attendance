@@ -4,6 +4,7 @@ import { firebaseConfig, isFirebaseConfigured } from './firebase-config.js';
 const LOCAL_KEYS = {
   seats: 'bus_app_seats_v1',
   attendance: 'bus_app_attendance_v1',
+  schedules: 'bus_app_schedules_v1',
   staff: 'bus_app_staff_v1',
   requests: 'bus_app_requests_v1',
   demoRole: 'bus_app_demo_role_v1',
@@ -18,6 +19,15 @@ export function isAdminEmail(email) {
 }
 
 /**
+ * Attendance document key:
+ * - Afternoon uses `YYYY-MM-DD` (backwards-compatible with existing data)
+ * - Morning uses `YYYY-MM-DD_morning` (strictly separated from afternoon)
+ */
+export function getAttendanceKey(dateKey, shift = 'afternoon') {
+  return shift === 'morning' ? `${dateKey}_morning` : dateKey;
+}
+
+/**
  * Unified data & auth store.
  * - Live mode: Firebase Auth (Google) + Cloud Firestore real-time listeners.
  * - Local mode: localStorage persistence with role toggle for instant preview before Firebase setup.
@@ -28,6 +38,8 @@ export class BusStore {
     this.listeners = new Set();
     this.unsubscribers = [];
     this.attendanceUnsub = null;
+    this.scheduleUnsub = null;
+    this.busScheduleUnsub = null;
     this.staffCheckUnsub = null;
 
     this.fb = null; // Loaded Firebase modules when in firebase mode
@@ -39,7 +51,12 @@ export class BusStore {
       user: null, // { email, displayName, photoURL, isAdmin }
       seats: createDefaultSeats(),
       currentDateKey: '',
-      attendanceByDate: {}, // { [dateKey]: { [seatId]: { state, note, updatedBy, updatedByEmail, updatedAt } } }
+      currentShift: 'afternoon',
+      currentScheduleWeekId: '',
+      busWeekId: '',
+      attendanceByKey: {}, // { [attendanceKey]: { [seatId]: { state, note, updatedBy, updatedByEmail, updatedAt } } }
+      schedulesByWeek: {}, // { [weekId]: { [cellKey]: { people: [{name, email}], cancelled: bool } } }
+      schedulePermissionError: false,
       approvedStaff: [], // [{ email, name, approved, addedAt }]
       accessRequests: [], // [{ email, name, photoURL, requestedAt }]
       authError: '',
@@ -57,8 +74,11 @@ export class BusStore {
     }
   }
 
-  async init(initialDateKey) {
+  async init(initialDateKey, initialShift, initialWeekId) {
     this.state.currentDateKey = initialDateKey;
+    this.state.currentShift = initialShift;
+    this.state.currentScheduleWeekId = initialWeekId;
+    this.state.busWeekId = initialWeekId;
     if (this.mode === 'firebase') {
       await this.initFirebase();
     } else {
@@ -70,9 +90,12 @@ export class BusStore {
   initLocal() {
     const savedSeats = this.readLocal(LOCAL_KEYS.seats);
     this.state.seats = savedSeats || createDefaultSeats();
-    this.state.attendanceByDate = this.readLocal(LOCAL_KEYS.attendance) || {};
+    this.state.attendanceByKey = this.readLocal(LOCAL_KEYS.attendance) || {};
+    this.state.schedulesByWeek = this.readLocal(LOCAL_KEYS.schedules) || {};
     this.state.approvedStaff = this.readLocal(LOCAL_KEYS.staff) || [
-      { email: 'madrikh1@gmail.com', name: 'מדריך לדוגמה', approved: true, addedAt: Date.now() },
+      { email: 'gil@gmail.com', name: 'גיל', approved: true, addedAt: Date.now() },
+      { email: 'sahar@gmail.com', name: 'סהר', approved: true, addedAt: Date.now() },
+      { email: 'shaked@gmail.com', name: 'שקד', approved: true, addedAt: Date.now() },
     ];
     this.state.accessRequests = this.readLocal(LOCAL_KEYS.requests) || [];
 
@@ -89,13 +112,13 @@ export class BusStore {
     this.state.user = asAdmin
       ? {
           email: ADMIN_EMAIL,
-          displayName: 'אדר (מנהל)',
+          displayName: 'אדר',
           photoURL: '',
           isAdmin: true,
         }
       : {
-          email: 'madrikh1@gmail.com',
-          displayName: 'מדריך בצוות',
+          email: 'gil@gmail.com',
+          displayName: 'גיל',
           photoURL: '',
           isAdmin: false,
         };
@@ -140,7 +163,6 @@ export class BusStore {
 
       this.fb = { app, auth, db, authMod, fsMod };
 
-      // Handle redirect login results if popup fell back to redirect
       try {
         await authMod.getRedirectResult(auth);
       } catch (err) {
@@ -238,20 +260,26 @@ export class BusStore {
     this.staffCheckUnsub = fsMod.onSnapshot(
       staffRef,
       async (snap) => {
-        const isApproved = snap.exists() && snap.data()?.approved === true;
+        const data = snap.exists() ? snap.data() : null;
+        const isApproved = Boolean(data?.approved === true);
         if (isApproved) {
+          // Prefer registered staff name if Admin set one
+          if (data?.name && this.state.user) {
+            this.state.user = { ...this.state.user, displayName: data.name };
+          }
           if (this.state.authStatus !== 'authorized') {
             this.state.authStatus = 'authorized';
             this.state.ready = true;
             this.emit();
             await this.startAuthorizedListeners(false);
+          } else {
+            this.emit();
           }
         } else {
           this.clearDataListeners();
           this.state.authStatus = 'pending_approval';
           this.state.ready = true;
           this.emit();
-          // Submit / update access request so Admin sees it immediately
           try {
             const reqRef = fsMod.doc(db, 'accessRequests', email);
             await fsMod.setDoc(
@@ -307,12 +335,17 @@ export class BusStore {
     });
     this.unsubscribers.push(unsubLayout);
 
-    // 2. Daily attendance listener
-    this.subscribeAttendanceDate(this.state.currentDateKey);
+    // 2. Daily attendance listener (date + shift)
+    this.subscribeAttendance(this.state.currentDateKey, this.state.currentShift);
 
-    // 3. Admin-only team & access requests listeners
-    if (isAdmin) {
-      const unsubStaff = fsMod.onSnapshot(fsMod.collection(db, 'staff'), (snap) => {
+    // 3. Weekly escort schedule listeners (selected schedule week + active bus date's week)
+    this.subscribeScheduleWeek(this.state.currentScheduleWeekId);
+    this.subscribeBusWeek(this.state.busWeekId);
+
+    // 4. Approved staff list (readable by all approved staff for the roster picker)
+    const unsubStaff = fsMod.onSnapshot(
+      fsMod.collection(db, 'staff'),
+      (snap) => {
         const list = [];
         snap.forEach((docSnap) => {
           const data = docSnap.data();
@@ -323,8 +356,16 @@ export class BusStore {
         list.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email, 'he'));
         this.state.approvedStaff = list;
         this.emit();
-      });
+      },
+      (err) => {
+        // Non-fatal if older firestore.rules hasn't been republished yet for non-admins
+        console.warn('Staff list read skipped:', err?.code || err);
+      }
+    );
+    this.unsubscribers.push(unsubStaff);
 
+    // 5. Admin-only pending access requests listener
+    if (isAdmin) {
       const unsubReq = fsMod.onSnapshot(fsMod.collection(db, 'accessRequests'), (snap) => {
         const reqs = [];
         snap.forEach((docSnap) => {
@@ -334,13 +375,15 @@ export class BusStore {
         this.state.accessRequests = reqs;
         this.emit();
       });
-
-      this.unsubscribers.push(unsubStaff, unsubReq);
+      this.unsubscribers.push(unsubReq);
     }
   }
 
-  subscribeAttendanceDate(dateKey) {
+  subscribeAttendance(dateKey, shift = 'afternoon') {
     this.state.currentDateKey = dateKey;
+    this.state.currentShift = shift;
+    const attKey = getAttendanceKey(dateKey, shift);
+
     if (this.mode !== 'firebase' || !this.fb || this.state.authStatus !== 'authorized') {
       this.emit();
       return;
@@ -352,11 +395,64 @@ export class BusStore {
     }
 
     const { db, fsMod } = this.fb;
-    const attRef = fsMod.doc(db, 'attendance', dateKey);
+    const attRef = fsMod.doc(db, 'attendance', attKey);
     this.attendanceUnsub = fsMod.onSnapshot(attRef, (snap) => {
-      this.state.attendanceByDate[dateKey] = snap.exists() ? snap.data()?.statuses || {} : {};
+      this.state.attendanceByKey[attKey] = snap.exists() ? snap.data()?.statuses || {} : {};
       this.emit();
     });
+  }
+
+  subscribeScheduleWeek(weekId) {
+    this.state.currentScheduleWeekId = weekId;
+    if (this.mode !== 'firebase' || !this.fb || this.state.authStatus !== 'authorized') {
+      this.emit();
+      return;
+    }
+
+    if (this.scheduleUnsub) {
+      this.scheduleUnsub();
+      this.scheduleUnsub = null;
+    }
+
+    const { db, fsMod } = this.fb;
+    const ref = fsMod.doc(db, 'schedules', weekId);
+    this.scheduleUnsub = fsMod.onSnapshot(
+      ref,
+      (snap) => {
+        this.state.schedulePermissionError = false;
+        this.state.schedulesByWeek[weekId] = snap.exists() ? snap.data()?.cells || {} : {};
+        this.emit();
+      },
+      (err) => {
+        if (err?.code === 'permission-denied') {
+          this.state.schedulePermissionError = true;
+          this.emit();
+        }
+      }
+    );
+  }
+
+  subscribeBusWeek(weekId) {
+    this.state.busWeekId = weekId;
+    if (this.mode !== 'firebase' || !this.fb || this.state.authStatus !== 'authorized') {
+      return;
+    }
+    if (this.busScheduleUnsub) {
+      this.busScheduleUnsub();
+      this.busScheduleUnsub = null;
+    }
+    if (weekId === this.state.currentScheduleWeekId) return;
+
+    const { db, fsMod } = this.fb;
+    const ref = fsMod.doc(db, 'schedules', weekId);
+    this.busScheduleUnsub = fsMod.onSnapshot(
+      ref,
+      (snap) => {
+        this.state.schedulesByWeek[weekId] = snap.exists() ? snap.data()?.cells || {} : {};
+        this.emit();
+      },
+      () => {}
+    );
   }
 
   clearDataListeners() {
@@ -366,16 +462,19 @@ export class BusStore {
       } catch {}
     }
     this.unsubscribers = [];
-    if (this.attendanceUnsub) {
-      try {
-        this.attendanceUnsub();
-      } catch {}
-      this.attendanceUnsub = null;
+    for (const key of ['attendanceUnsub', 'scheduleUnsub', 'busScheduleUnsub']) {
+      if (this[key]) {
+        try {
+          this[key]();
+        } catch {}
+        this[key] = null;
+      }
     }
   }
 
   /* ==================== WRITE OPERATIONS ==================== */
-  async setSeatAttendance(dateKey, seatId, nextState, note = '') {
+  async setSeatAttendance(dateKey, shift, seatId, nextState, note = '') {
+    const attKey = getAttendanceKey(dateKey, shift);
     const entry = {
       state: nextState, // 'arrived' | 'absent' | 'club' | 'pending'
       note: (note || '').trim(),
@@ -384,38 +483,79 @@ export class BusStore {
       updatedAt: Date.now(),
     };
 
-    if (!this.state.attendanceByDate[dateKey]) {
-      this.state.attendanceByDate[dateKey] = {};
+    if (!this.state.attendanceByKey[attKey]) {
+      this.state.attendanceByKey[attKey] = {};
     }
-    this.state.attendanceByDate[dateKey][seatId] = entry;
+    this.state.attendanceByKey[attKey][seatId] = entry;
     this.emit();
 
     if (this.mode === 'firebase' && this.fb) {
       const { db, fsMod } = this.fb;
-      const attRef = fsMod.doc(db, 'attendance', dateKey);
+      const attRef = fsMod.doc(db, 'attendance', attKey);
       await fsMod.setDoc(
         attRef,
         {
+          dateKey,
+          shift,
           statuses: { [seatId]: entry },
           updatedAt: Date.now(),
         },
         { merge: true }
       );
     } else {
-      this.writeLocal(LOCAL_KEYS.attendance, this.state.attendanceByDate);
+      this.writeLocal(LOCAL_KEYS.attendance, this.state.attendanceByKey);
     }
   }
 
-  async clearDayAttendance(dateKey) {
-    this.state.attendanceByDate[dateKey] = {};
+  async clearDayAttendance(dateKey, shift) {
+    const attKey = getAttendanceKey(dateKey, shift);
+    this.state.attendanceByKey[attKey] = {};
     this.emit();
 
     if (this.mode === 'firebase' && this.fb) {
       const { db, fsMod } = this.fb;
-      const attRef = fsMod.doc(db, 'attendance', dateKey);
-      await fsMod.setDoc(attRef, { statuses: {}, updatedAt: Date.now() });
+      const attRef = fsMod.doc(db, 'attendance', attKey);
+      await fsMod.setDoc(attRef, { dateKey, shift, statuses: {}, updatedAt: Date.now() });
     } else {
-      this.writeLocal(LOCAL_KEYS.attendance, this.state.attendanceByDate);
+      this.writeLocal(LOCAL_KEYS.attendance, this.state.attendanceByKey);
+    }
+  }
+
+  async setScheduleCell(weekId, cellKey, people, cancelled = false) {
+    const cleanPeople = (people || [])
+      .map((p) => ({
+        name: (p?.name || '').trim(),
+        email: normalizeEmail(p?.email || ''),
+      }))
+      .filter((p) => p.name);
+
+    const cellData = {
+      people: cancelled ? [] : cleanPeople,
+      cancelled: Boolean(cancelled),
+      updatedAt: Date.now(),
+      updatedBy: this.state.user?.displayName || this.state.user?.email || '',
+    };
+
+    if (!this.state.schedulesByWeek[weekId]) {
+      this.state.schedulesByWeek[weekId] = {};
+    }
+    this.state.schedulesByWeek[weekId][cellKey] = cellData;
+    this.emit();
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      const ref = fsMod.doc(db, 'schedules', weekId);
+      await fsMod.setDoc(
+        ref,
+        {
+          weekId,
+          cells: { [cellKey]: cellData },
+          updatedAt: Date.now(),
+        },
+        { merge: true }
+      );
+    } else {
+      this.writeLocal(LOCAL_KEYS.schedules, this.state.schedulesByWeek);
     }
   }
 

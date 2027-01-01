@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body>
   <!-- ================= AUTH / GATE SCREENS ================= -->
@@ -127,22 +127,29 @@
         <button id="clear-search-btn" type="button" class="search-clear" aria-label="נקה חיפוש">✕</button>
       </div>
 
-      <!-- Date & Stats Strip (visible on Bus Tab) -->
+      <!-- Date, Shift & Stats Strip (visible on Bus Tab) -->
       <div id="bus-controls" class="bus-controls">
-        <div class="date-nav">
-          <button id="prev-day-btn" type="button" class="date-arrow" aria-label="יום קודם">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-          </button>
+        <div class="date-shift-row">
+          <div class="date-nav">
+            <button id="prev-day-btn" type="button" class="date-arrow" aria-label="יום קודם">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
 
-          <button id="today-btn" type="button" class="date-display" title="חזור להיום">
-            <span id="date-day-name" class="date-day">יום ראשון</span>
-            <span id="date-formatted" class="date-num">01/01</span>
-            <span id="today-badge" class="today-pill">היום</span>
-          </button>
+            <button id="today-btn" type="button" class="date-display" title="חזור להיום">
+              <span id="date-day-name" class="date-day">יום ראשון</span>
+              <span id="date-formatted" class="date-num">01/01</span>
+              <span id="today-badge" class="today-pill">היום</span>
+            </button>
 
-          <button id="next-day-btn" type="button" class="date-arrow" aria-label="יום הבא">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-          </button>
+            <button id="next-day-btn" type="button" class="date-arrow" aria-label="יום הבא">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+          </div>
+
+          <div class="shift-toggle" role="group" aria-label="בחירת הסעה: בוקר או צהריים">
+            <button id="shift-morning-btn" type="button" class="shift-btn" data-shift="morning">☀️ בוקר</button>
+            <button id="shift-afternoon-btn" type="button" class="shift-btn active" data-shift="afternoon">🚌 צהריים</button>
+          </div>
         </div>
 
         <!-- Live Filter / Summary Chips -->
@@ -155,7 +162,7 @@
             <span class="stat-label">טרם עלו</span>
             <strong id="stat-missing" class="stat-val">0</strong>
           </button>
-          <button type="button" class="stat-chip" data-filter="club">
+          <button id="stat-club-chip" type="button" class="stat-chip" data-filter="club">
             <span class="stat-label">חוגים</span>
             <strong id="stat-club" class="stat-val stat-blue">0</strong>
           </button>
@@ -182,6 +189,13 @@
       <div id="weekend-notice" class="info-strip hidden">
         אין חוגים קבועים ביום זה — ניתן לסמן נוכחות כרגיל או לדפדף לימי א׳–ה׳.
       </div>
+
+      <!-- Today's Assigned Escorts Strip -->
+      <button id="bus-escorts-strip" type="button" class="escorts-strip hidden">
+        <span class="escorts-strip-label">מלווים במשמרת:</span>
+        <strong id="bus-escorts-names"></strong>
+        <span class="escorts-strip-link">לסידור ◂</span>
+      </button>
 
       <!-- Top-Down Bus Frame -->
       <div class="bus-wrapper">
@@ -222,7 +236,7 @@
       <div class="legend-strip" aria-label="מקרא סימונים">
         <span class="legend-item"><span class="lg-box lg-pending"></span> ממתין</span>
         <span class="legend-item"><span class="lg-box lg-arrived">✓</span> הגיע</span>
-        <span class="legend-item"><span class="lg-box lg-club">✕</span> חוג (אוטומטי)</span>
+        <span id="legend-club-item" class="legend-item"><span class="lg-box lg-club">✕</span> חוג (אוטומטי)</span>
         <span class="legend-item"><span class="lg-box lg-absent">✕</span> לא מגיע</span>
       </div>
     </main>
@@ -232,7 +246,7 @@
       <div class="section-header">
         <div>
           <h2>לוח חוגים קבועים</h2>
-          <p class="section-sub">ילדים המסומנים בחוג מקבלים אוטומטית <strong>✕ חוג</strong> באותו יום.</p>
+          <p class="section-sub">ילדים המסומנים בחוג מקבלים אוטומטית <strong>✕ חוג</strong> בהסעת הצהריים בלבד.</p>
         </div>
       </div>
 
@@ -248,7 +262,49 @@
       </div>
     </section>
 
-    <!-- ================= TAB 3: TEAM & ACCESS APPROVAL (ADMIN ONLY) ================= -->
+    <!-- ================= TAB 3: WEEKLY ESCORTS SCHEDULE ================= -->
+    <section id="tab-schedule" class="main-content hidden" aria-label="סידור מלווים שבועי">
+      <div class="section-header">
+        <div>
+          <h2>סידור מלווים שבועי</h2>
+          <p class="section-sub">הקש על משמרת כדי לשבץ את עצמך או מלווים נוספים (ניתן לשבץ כמה מלווים יחד בכל משמרת).</p>
+        </div>
+      </div>
+
+      <div id="schedule-rules-warning" class="rules-warning hidden">
+        <strong>נדרש עדכון קטן ב-Firebase Rules:</strong> כדי לשמור את סידור המלווים בענן, הדבק את <code>firestore.rules</code> המעודכן ב-Firebase Console → Firestore → Rules ולחץ Publish.
+      </div>
+
+      <!-- Week Navigator -->
+      <div class="week-nav">
+        <button id="prev-week-btn" type="button" class="date-arrow" aria-label="שבוע קודם">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+
+        <button id="current-week-btn" type="button" class="week-display" title="חזור לשבוע הנוכחי">
+          <span id="week-range-label" class="week-range">03/01 – 07/01</span>
+          <span id="week-rel-pill" class="today-pill">השבוע</span>
+        </button>
+
+        <button id="next-week-btn" type="button" class="date-arrow" aria-label="שבוע הבא">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+      </div>
+
+      <!-- Day-by-Day Schedule Board (Sun-Thu x 3 shifts) -->
+      <div id="schedule-board" class="schedule-board"></div>
+
+      <!-- Quick WhatsApp Share Actions -->
+      <div class="panel-card share-card">
+        <h3 class="panel-title">שיתוף מהיר לקבוצת הצוות</h3>
+        <div class="share-actions">
+          <button id="wa-tomorrow-btn" type="button" class="btn-whatsapp">שתף תזכורת למחר בוואטסאפ</button>
+          <button id="wa-week-btn" type="button" class="btn-secondary">שתף את סידור השבוע בוואטסאפ</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: TEAM & ACCESS APPROVAL (ADMIN ONLY) ================= -->
     <section id="tab-team" class="main-content hidden" aria-label="ניהול צוות ואישורי כניסה">
       <div class="section-header">
         <div>
@@ -268,7 +324,7 @@
         <h3 class="panel-title">הוסף איש צוות לפי מייל Google</h3>
         <form id="add-staff-form" class="staff-form">
           <input id="staff-email-input" type="email" dir="ltr" placeholder="name@gmail.com" required />
-          <input id="staff-name-input" type="text" placeholder="שם (למשל: דנה מדריכה)" />
+          <input id="staff-name-input" type="text" placeholder="שם (למשל: גיל)" />
           <button type="submit" class="btn-primary">אשר כניסה</button>
         </form>
       </div>
@@ -301,6 +357,16 @@
           <line x1="3" y1="10" x2="21" y2="10"/>
         </svg>
         <span>חוגים</span>
+      </button>
+
+      <button type="button" class="nav-item" data-tab="schedule">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+          <rect x="9" y="3" width="6" height="4" rx="1"/>
+          <line x1="9" y1="12" x2="15" y2="12"/>
+          <line x1="9" y1="16" x2="13" y2="16"/>
+        </svg>
+        <span>מלווים</span>
       </button>
 
       <button type="button" id="nav-team-btn" class="nav-item admin-only hidden" data-tab="team">
@@ -460,9 +526,54 @@
     </div>
   </div>
 
+  <!-- ================= BOTTOM SHEET: ESCORT SHIFT PICKER ================= -->
+  <div id="schedule-sheet-backdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sched-sheet-title">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <h2 id="sched-sheet-title">הסעת בוקר</h2>
+          <p id="sched-sheet-meta" class="sheet-meta">יום ראשון • 03/01</p>
+        </div>
+        <button id="close-sched-sheet" type="button" class="close-btn" aria-label="סגור">✕</button>
+      </div>
+
+      <!-- 1-Tap Self Assign -->
+      <button id="sched-self-btn" type="button" class="btn-self-assign full-width">+ שבץ אותי</button>
+
+      <!-- Currently Assigned Escorts (supports multiple!) -->
+      <div class="sched-section">
+        <label>משובצים כרגע (אפשר לשבץ כמה מלווים יחד):</label>
+        <div id="sched-assigned-list" class="assigned-chips"></div>
+      </div>
+
+      <!-- Quick Pick Team Members -->
+      <div class="sched-section">
+        <label>הוסף / הסר מהצוות:</label>
+        <div id="sched-team-chips" class="team-pick-chips"></div>
+      </div>
+
+      <!-- Add Custom Name -->
+      <form id="sched-custom-form" class="inline-form sched-custom-form">
+        <input id="sched-custom-input" type="text" placeholder="הוסף שם נוסף (למשל: מאיר)..." maxlength="24" />
+        <button type="submit" class="btn-secondary">הוסף</button>
+      </form>
+
+      <!-- Morning Alarm / Calendar Reminder Button (shown for morning shifts) -->
+      <a id="sched-alarm-link" href="#" target="_blank" rel="noopener" class="btn-alarm full-width hidden">
+        ⏰ הוסף תזכורת ליומן ל-07:15 (עם התראה ב-06:30)
+      </a>
+
+      <div class="sched-sheet-footer">
+        <button id="sched-cancel-shift-btn" type="button" class="btn-ghost-danger">סמן ״אין הסעה״ (---)</button>
+        <button id="sched-save-btn" type="button" class="btn-primary">שמור שיבוץ</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=4"></script>
+  <script type="module" src="./app.js?v=5"></script>
 </body>
 </html>

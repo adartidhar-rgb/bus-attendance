@@ -31,14 +31,19 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Daily attendance & parent absence updates: all approved team members + admin can read/write
-    match /attendance/{dateId} {
+    // Daily attendance (morning & afternoon): all approved team members + admin can read/write
+    match /attendance/{docId} {
       allow read, write: if isAuthorized();
     }
 
-    // Approved staff allowlist: users can check their own status; ONLY admin can manage
+    // Weekly escort roster: all approved team members + admin can read and sign up for shifts
+    match /schedules/{weekId} {
+      allow read, write: if isAuthorized();
+    }
+
+    // Approved staff allowlist: approved staff can read names for the roster; ONLY admin can manage
     match /staff/{emailId} {
-      allow read: if isAdmin() || (isSignedIn() && userEmail() == emailId);
+      allow read: if isAuthorized() || (isSignedIn() && userEmail() == emailId);
       allow write: if isAdmin();
     }
 

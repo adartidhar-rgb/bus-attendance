@@ -143,3 +143,30 @@ export const QUICK_ABSENCE_NOTES = [
   'איסוף פרטי',
   'חופשה / אירוע',
 ];
+
+export const BUS_SHIFTS = {
+  morning: { id: 'morning', label: 'בוקר', fullLabel: 'הסעת בוקר', hasClubs: false },
+  afternoon: { id: 'afternoon', label: 'צהריים', fullLabel: 'הסעת צהריים', hasClubs: true },
+};
+
+// Rows in the weekly escort roster table (matching the team's Excel)
+export const ESCORT_ROWS = [
+  { id: 'morning', label: 'הסעת בוקר', timeHint: '07:15' },
+  { id: 'afternoon', label: 'הסעת צהריים', timeHint: '' },
+  { id: 'magen', label: 'הסעה למגן', timeHint: '' },
+];
+
+// Default quick-pick team names from the existing Excel (merged dynamically with approved Firebase staff)
+export const DEFAULT_ESCORT_NAMES = [
+  'אדר',
+  'מיקה',
+  'גיל',
+  'סהר',
+  'שקד',
+  'ארבל',
+  'חן',
+  'חן ב.',
+  'זהר',
+  'מאיר',
+];
+

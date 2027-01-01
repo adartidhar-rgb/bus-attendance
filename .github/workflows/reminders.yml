@@ -1,0 +1,42 @@
+name: Bus Escort Email Reminders
+
+on:
+  schedule:
+    # Thursday 16:00 Israel time (13:00 UTC in summer / 14:00 UTC in winter — script verifies Asia/Jerusalem hour)
+    - cron: '0 13,14 * * 4'
+    # Sat-Wed 19:00 Israel time (16:00 UTC in summer / 17:00 UTC in winter — night before Sun-Thu)
+    - cron: '0 16,17 * * 0,1,2,3,6'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'איזה מייל להריץ לבדיקה?'
+        required: true
+        default: 'dry-run'
+        type: choice
+        options:
+          - dry-run
+          - tomorrow
+          - thursday
+
+jobs:
+  send-reminders:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install reminder dependencies
+        working-directory: scripts
+        run: npm install --no-audit --no-fund
+
+      - name: Run scheduled email reminders
+        working-directory: scripts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          REMINDER_MODE: ${{ github.event.inputs.mode || 'auto' }}
+        run: node send-reminders.mjs
