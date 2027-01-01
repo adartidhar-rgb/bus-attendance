@@ -103,9 +103,9 @@ export class BusStore {
     this.state.attendanceByKey = this.readLocal(LOCAL_KEYS.attendance) || {};
     this.state.schedulesByWeek = this.readLocal(LOCAL_KEYS.schedules) || {};
     this.state.approvedStaff = this.readLocal(LOCAL_KEYS.staff) || [
-      { email: 'gil@gmail.com', name: 'גיל', house: 'shahaf', approved: true, addedAt: Date.now() },
-      { email: 'sahar@gmail.com', name: 'סהר', house: 'snunit', approved: true, addedAt: Date.now() },
-      { email: 'shaked@gmail.com', name: 'שקד', house: 'both', approved: true, addedAt: Date.now() },
+      { email: 'gil@gmail.com', name: 'גיל', house: 'shahaf', role: 'staff', approved: true, addedAt: Date.now() },
+      { email: 'sahar@gmail.com', name: 'סהר', house: 'snunit', role: 'leader', approved: true, addedAt: Date.now() },
+      { email: 'shaked@gmail.com', name: 'שקד', house: 'both', role: 'staff', approved: true, addedAt: Date.now() },
     ];
     this.state.accessRequests = this.readLocal(LOCAL_KEYS.requests) || [];
 
@@ -117,21 +117,40 @@ export class BusStore {
   }
 
   applyDemoRole(role) {
-    const asAdmin = role !== 'staff';
-    localStorage.setItem(LOCAL_KEYS.demoRole, asAdmin ? 'admin' : 'staff');
-    this.state.user = asAdmin
-      ? {
-          email: ADMIN_EMAIL,
-          displayName: 'אדר',
-          photoURL: '',
-          isAdmin: true,
-        }
-      : {
-          email: 'gil@gmail.com',
-          displayName: 'גיל',
-          photoURL: '',
-          isAdmin: false,
-        };
+    const modeRole = role === 'staff' ? 'staff' : role === 'leader' ? 'leader' : 'admin';
+    localStorage.setItem(LOCAL_KEYS.demoRole, modeRole);
+    const findName = (em, fallback) =>
+      this.state.approvedStaff.find((s) => normalizeEmail(s.email) === normalizeEmail(em))?.name ||
+      fallback;
+
+    if (modeRole === 'admin') {
+      this.state.user = {
+        email: ADMIN_EMAIL,
+        displayName: findName(ADMIN_EMAIL, 'אדר'),
+        photoURL: '',
+        isAdmin: true,
+        isLeader: false,
+        isLeaderOrAdmin: true,
+      };
+    } else if (modeRole === 'leader') {
+      this.state.user = {
+        email: 'sahar@gmail.com',
+        displayName: findName('sahar@gmail.com', 'סהר'),
+        photoURL: '',
+        isAdmin: false,
+        isLeader: true,
+        isLeaderOrAdmin: true,
+      };
+    } else {
+      this.state.user = {
+        email: 'gil@gmail.com',
+        displayName: findName('gil@gmail.com', 'גיל'),
+        photoURL: '',
+        isAdmin: false,
+        isLeader: false,
+        isLeaderOrAdmin: false,
+      };
+    }
     const allPrefs = this.readLocal(LOCAL_KEYS.userPrefs) || {};
     const myPref = allPrefs[normalizeEmail(this.state.user.email)];
     this.state.emailNotifications = myPref ? myPref.emailNotifications !== false : true;
@@ -142,7 +161,11 @@ export class BusStore {
 
   toggleDemoRole() {
     if (this.mode !== 'local') return;
-    const next = this.state.user?.isAdmin ? 'staff' : 'admin';
+    const next = this.state.user?.isAdmin
+      ? 'leader'
+      : this.state.user?.isLeader
+        ? 'staff'
+        : 'admin';
     this.applyDemoRole(next);
   }
 
@@ -258,6 +281,8 @@ export class BusStore {
       displayName: fbUser.displayName || email.split('@')[0],
       photoURL: fbUser.photoURL || '',
       isAdmin: admin,
+      isLeader: false,
+      isLeaderOrAdmin: admin,
     };
 
     if (admin) {
@@ -278,9 +303,14 @@ export class BusStore {
         const data = snap.exists() ? snap.data() : null;
         const isApproved = Boolean(data?.approved === true);
         if (isApproved) {
-          // Prefer registered staff name if Admin set one
-          if (data?.name && this.state.user) {
-            this.state.user = { ...this.state.user, displayName: data.name };
+          const leader = data?.role === 'leader';
+          if (this.state.user) {
+            this.state.user = {
+              ...this.state.user,
+              displayName: data?.name || this.state.user.displayName,
+              isLeader: leader,
+              isLeaderOrAdmin: leader,
+            };
           }
           if (this.state.authStatus !== 'authorized') {
             this.state.authStatus = 'authorized';
@@ -517,6 +547,9 @@ export class BusStore {
 
   /* ==================== WRITE OPERATIONS ==================== */
   async setSeatAttendance(dateKey, shift, seatId, nextState, note = '') {
+    if (nextState === 'absent' && !this.state.user?.isLeaderOrAdmin) {
+      throw new Error('רק מנהל או מוביל יכולים לסמן ״לא מגיע״');
+    }
     const attKey = getAttendanceKey(dateKey, shift);
     const entry = {
       state: nextState, // 'arrived' | 'absent' | 'club' | 'pending'
@@ -551,6 +584,9 @@ export class BusStore {
   }
 
   async clearDayAttendance(dateKey, shift) {
+    if (!this.state.user?.isLeaderOrAdmin) {
+      throw new Error('רק מנהל או מוביל יכולים לנקות סימוני יום');
+    }
     const attKey = getAttendanceKey(dateKey, shift);
     this.state.attendanceByKey[attKey] = {};
     this.emit();
@@ -705,6 +741,9 @@ export class BusStore {
   }
 
   async setSeatAbsenceRange(seatId, dateKeys, shifts, note = '') {
+    if (!this.state.user?.isLeaderOrAdmin) {
+      throw new Error('רק מנהל או מוביל יכולים לסמן היעדרות למספר ימים');
+    }
     const cleanDates = (dateKeys || []).slice(0, 30);
     const cleanShifts = shifts?.length ? shifts : ['morning', 'afternoon'];
     for (const dateKey of cleanDates) {
@@ -716,8 +755,8 @@ export class BusStore {
   }
 
   async saveSeats(nextSeats) {
-    if (!this.state.user?.isAdmin) {
-      throw new Error('רק מנהל ההסעה יכול לערוך מקומות ישיבה');
+    if (!this.state.user?.isLeaderOrAdmin) {
+      throw new Error('רק מנהל או מוביל יכולים לערוך מקומות ישיבה');
     }
 
     this.state.seats = nextSeats;
@@ -736,15 +775,67 @@ export class BusStore {
     }
   }
 
-  async updateSeat(seatId, patch) {
-    const nextSeats = {
-      ...this.state.seats,
-      [seatId]: {
-        ...this.state.seats[seatId],
-        ...patch,
-      },
+  buildCleanSeat(seatId, baseSeat, patch) {
+    const type = patch.type ?? baseSeat.type ?? 'empty';
+    const rawClubDays = patch.clubDays ?? baseSeat.clubDays ?? [];
+    const clubDays =
+      type === 'child' && Array.isArray(rawClubDays)
+        ? Array.from(new Set(rawClubDays.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 4))).sort()
+        : [];
+    const rawHouse = patch.house !== undefined ? patch.house : getSeatHouse(baseSeat);
+    const house = type === 'child' && (rawHouse === 'snunit' || rawHouse === 'shahaf') ? rawHouse : '';
+    return {
+      id: seatId,
+      row: Number(baseSeat.row),
+      col: String(baseSeat.col),
+      name: type === 'empty' ? '' : String((patch.name ?? baseSeat.name ?? '')).trim().slice(0, 100),
+      type,
+      house,
+      clubDays,
     };
-    await this.saveSeats(nextSeats);
+  }
+
+  async saveSeatPatchMap(seatPatches) {
+    if (!this.state.user?.isLeaderOrAdmin) {
+      throw new Error('רק מנהל או מוביל יכולים לערוך מקומות ישיבה');
+    }
+    const nextSeats = { ...this.state.seats, ...seatPatches };
+    this.state.seats = nextSeats;
+    this.emit();
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      const layoutRef = fsMod.doc(db, 'config', 'busLayout');
+      const updatePayload = {
+        updatedAt: Date.now(),
+        updatedBy: this.state.user.email,
+      };
+      for (const [id, seatObj] of Object.entries(seatPatches)) {
+        updatePayload[`seats.${id}`] = seatObj;
+      }
+      try {
+        await fsMod.updateDoc(layoutRef, updatePayload);
+      } catch (err) {
+        if (err?.code === 'not-found') {
+          await fsMod.setDoc(layoutRef, {
+            seats: nextSeats,
+            updatedAt: Date.now(),
+            updatedBy: this.state.user.email,
+          });
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      this.writeLocal(LOCAL_KEYS.seats, nextSeats);
+    }
+  }
+
+  async updateSeat(seatId, patch) {
+    const base = this.state.seats[seatId];
+    if (!base) return;
+    const clean = this.buildCleanSeat(seatId, base, patch);
+    await this.saveSeatPatchMap({ [seatId]: clean });
   }
 
   async swapSeats(seatIdA, seatIdB) {
@@ -753,36 +844,33 @@ export class BusStore {
     const b = this.state.seats[seatIdB];
     if (!a || !b) return;
 
-    const nextSeats = {
-      ...this.state.seats,
-      [seatIdA]: {
-        ...a,
-        name: b.name,
-        type: b.type,
-        house: b.type === 'child' ? getSeatHouse(b) : '',
-        clubDays: [...(b.clubDays || [])],
-      },
-      [seatIdB]: {
-        ...b,
-        name: a.name,
-        type: a.type,
-        house: a.type === 'child' ? getSeatHouse(a) : '',
-        clubDays: [...(a.clubDays || [])],
-      },
-    };
-    await this.saveSeats(nextSeats);
+    const nextA = this.buildCleanSeat(seatIdA, a, {
+      name: b.name,
+      type: b.type,
+      house: b.type === 'child' ? getSeatHouse(b) : '',
+      clubDays: [...(b.clubDays || [])],
+    });
+    const nextB = this.buildCleanSeat(seatIdB, b, {
+      name: a.name,
+      type: a.type,
+      house: a.type === 'child' ? getSeatHouse(a) : '',
+      clubDays: [...(a.clubDays || [])],
+    });
+    await this.saveSeatPatchMap({ [seatIdA]: nextA, [seatIdB]: nextB });
   }
 
-  async approveStaff(email, name = '', house = 'both') {
+  async approveStaff(email, name = '', house = 'both', role = 'staff') {
     if (!this.state.user?.isAdmin) return;
     const clean = normalizeEmail(email);
     if (!clean || isAdminEmail(clean)) return;
 
     const validHouse = ['snunit', 'shahaf', 'both'].includes(house) ? house : 'both';
+    const validRole = role === 'leader' ? 'leader' : 'staff';
     const entry = {
       email: clean,
       name: (name || '').trim() || clean.split('@')[0],
       house: validHouse,
+      role: validRole,
       approved: true,
       addedAt: Date.now(),
       addedBy: this.state.user.email,
@@ -807,10 +895,16 @@ export class BusStore {
   }
 
   async updateStaffName(email, newName) {
-    if (!this.state.user?.isAdmin) return;
     const clean = normalizeEmail(email);
     const trimmed = (newName || '').trim();
+    const myEmail = normalizeEmail(this.state.user?.email);
+    const isAdmin = Boolean(this.state.user?.isAdmin);
+    const isSelf = Boolean(clean && clean === myEmail);
+
     if (!clean || !trimmed) return;
+    if (!isAdmin && !isSelf) {
+      throw new Error('רק מנהל יכול לערוך שמות של אחרים; כל אחד יכול לערוך רק את שמו');
+    }
 
     const existing = this.state.approvedStaff.find((s) => normalizeEmail(s.email) === clean);
     const defaultHouse = isAdminEmail(clean) ? 'shahaf' : 'both';
@@ -818,18 +912,26 @@ export class BusStore {
       email: clean,
       name: trimmed,
       house: ['snunit', 'shahaf', 'both'].includes(existing?.house) ? existing.house : defaultHouse,
+      role: existing?.role === 'leader' ? 'leader' : 'staff',
       approved: true,
       addedAt: existing?.addedAt || Date.now(),
       addedBy: existing?.addedBy || this.state.user.email,
     };
 
-    if (isAdminEmail(clean) && this.state.user) {
+    if (isSelf && this.state.user) {
       this.state.user = { ...this.state.user, displayName: trimmed };
     }
 
     if (this.mode === 'firebase' && this.fb) {
       const { db, fsMod } = this.fb;
-      await fsMod.setDoc(fsMod.doc(db, 'staff', clean), entry);
+      const staffDocRef = fsMod.doc(db, 'staff', clean);
+      if (isAdmin) {
+        await fsMod.setDoc(staffDocRef, entry);
+      } else {
+        // Non-admin self-rename touches ONLY `name` to match strict Firestore self-update rule
+        await fsMod.updateDoc(staffDocRef, { name: trimmed });
+      }
+      this.emit();
     } else {
       this.state.approvedStaff = [
         ...this.state.approvedStaff.filter((s) => normalizeEmail(s.email) !== clean),
@@ -854,6 +956,37 @@ export class BusStore {
       email: clean,
       name: existing?.name || fallbackName,
       house: validHouse,
+      role: existing?.role === 'leader' ? 'leader' : 'staff',
+      approved: true,
+      addedAt: existing?.addedAt || Date.now(),
+      addedBy: existing?.addedBy || this.state.user.email,
+    };
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      await fsMod.setDoc(fsMod.doc(db, 'staff', clean), entry);
+    } else {
+      this.state.approvedStaff = [
+        ...this.state.approvedStaff.filter((s) => normalizeEmail(s.email) !== clean),
+        entry,
+      ];
+      this.writeLocal(LOCAL_KEYS.staff, this.state.approvedStaff);
+      this.emit();
+    }
+  }
+
+  async updateStaffRole(email, nextRole) {
+    if (!this.state.user?.isAdmin) return;
+    const clean = normalizeEmail(email);
+    if (!clean || isAdminEmail(clean)) return;
+    const validRole = nextRole === 'leader' ? 'leader' : 'staff';
+
+    const existing = this.state.approvedStaff.find((s) => normalizeEmail(s.email) === clean);
+    const entry = {
+      email: clean,
+      name: existing?.name || clean.split('@')[0],
+      house: ['snunit', 'shahaf', 'both'].includes(existing?.house) ? existing.house : 'both',
+      role: validRole,
       approved: true,
       addedAt: existing?.addedAt || Date.now(),
       addedBy: existing?.addedBy || this.state.user.email,

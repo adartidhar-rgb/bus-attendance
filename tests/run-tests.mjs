@@ -246,16 +246,23 @@ test('Push notifications only target opted-in devices and operate independently 
 });
 
 /* 5. Security Rules & Production Config Sanity */
-test('firestore.rules enforces email_verified, house & push schemas, locks busLayout/staff to admin, allows schedules & self userPrefs', () => {
+test('firestore.rules enforces email_verified, Leader role, self-only staff rename, absence lock, house & push schemas', () => {
   const rules = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
   assert.ok(rules.includes("userEmail() == 'adartidhar@gmail.com'"));
   assert.ok(rules.includes("get('email_verified', false) == true"));
-  assert.ok(rules.includes("seat.house in ['', 'snunit', 'shahaf']"));
+  assert.ok(rules.includes("function isLeader()"));
+  assert.ok(rules.includes("function isLeaderOrAdmin()"));
+  assert.ok(rules.includes("entry.state != 'absent' || isLeaderOrAdmin()"));
+  assert.ok(rules.includes("function isValidSelfStaffNameUpdate("));
+  assert.ok(rules.includes("data.role in ['staff', 'leader']"));
+  assert.ok(rules.includes("validHouses = ['', 'snunit', 'shahaf']"));
   assert.ok(rules.includes("data.house in ['', 'snunit', 'shahaf', 'both']"));
   assert.ok(rules.includes('pushNotifications'));
   assert.ok(rules.includes('fcmTokens'));
-  assert.ok(/match \/config\/busLayout[\s\S]*allow create: if isAdmin\(\)/.test(rules));
-  assert.ok(/match \/staff\/\{emailId\}[\s\S]*allow create, update: if isAdmin\(\)/.test(rules));
+  assert.ok(/match \/config\/busLayout[\s\S]*allow create: if isLeaderOrAdmin\(\)/.test(rules));
+  assert.ok(/match \/config\/busLayout[\s\S]*allow update: if isLeaderOrAdmin\(\)/.test(rules));
+  assert.ok(/match \/staff\/\{emailId\}[\s\S]*allow create: if isAdmin\(\)/.test(rules));
+  assert.ok(/match \/staff\/\{emailId\}[\s\S]*isValidSelfStaffNameUpdate/.test(rules));
   assert.ok(/match \/schedules\/\{weekId\}[\s\S]*allow create: if isAuthorized\(\)/.test(rules));
   assert.ok(/match \/userPrefs\/\{emailId\}[\s\S]*allow delete: if isAuthorized\(\) && userEmail\(\) == emailId;/.test(rules));
   assert.ok(/match \/reminderLogs\/\{logId\}[\s\S]*allow read, write: if false;/.test(rules));

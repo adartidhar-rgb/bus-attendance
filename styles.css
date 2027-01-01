@@ -2520,6 +2520,13 @@ button, input, select {
   box-shadow: inset 0 2px 0 #f59e0b;
 }
 
+.seat-card.swap-selected,
+.app-shell.fit-mode .seat-card.swap-selected {
+  border: 2.5px solid var(--navy);
+  background: #fffbeb;
+  box-shadow: 0 0 0 3px rgba(245, 180, 26, 0.55);
+}
+
 .lg-house-dot {
   display: inline-block;
   width: 10px;
@@ -2587,7 +2594,9 @@ button, input, select {
 }
 
 .staff-house-select,
-.pending-house-select {
+.pending-house-select,
+.staff-role-select,
+.pending-role-select {
   padding: 6px 8px;
   border-radius: 9px;
   border: 1.5px solid var(--border);
@@ -2597,12 +2606,72 @@ button, input, select {
   font-weight: 700;
 }
 
+.leader-tag {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ede9fe;
+  color: #6d28d9;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.account-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-inline-rename {
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--navy);
+  border-radius: 8px;
+  padding: 3px 9px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.team-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.team-row-main {
+  width: 100%;
+}
+
+.team-row-main strong {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  white-space: normal;
+  overflow: visible;
+}
+
+.team-row-main strong span {
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.team-row-main > span {
+  display: block;
+  margin-top: 2px;
+}
+
 .team-row-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  justify-content: flex-end;
+  justify-content: flex-start;
+  width: 100%;
 }
 
 .pending-approve-bar {

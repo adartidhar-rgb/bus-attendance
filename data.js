@@ -56,6 +56,11 @@ export const STAFF_HOUSE_OPTIONS = [
   { id: 'both', label: 'שניהם / כללי' },
 ];
 
+export const STAFF_ROLE_OPTIONS = [
+  { id: 'staff', label: 'מדריך/ה' },
+  { id: 'leader', label: 'מוביל/ה' },
+];
+
 /**
  * Initial bus seats map keyed by seat ID (e.g. "r2-lw").
  * Transcribed directly from the seating chart & weekly clubs whiteboard photos.

@@ -9,6 +9,7 @@ import {
   QUICK_ABSENCE_NOTES,
   SCHOOL_DAYS,
   STAFF_HOUSE_OPTIONS,
+  STAFF_ROLE_OPTIONS,
   getSeatHouse,
 } from './data.js';
 import { BusStore, getAttendanceKey, normalizeEmail } from './store.js';
@@ -221,6 +222,7 @@ const els = {
   approvedStaffList: $('approved-staff-list'),
   pendingCountBadge: $('pending-count-badge'),
   staffHouseSelect: $('staff-house-select'),
+  staffRoleSelect: $('staff-role-select'),
 
   userMenuBtn: $('user-menu-btn'),
 
@@ -229,6 +231,7 @@ const els = {
   sheetChildName: $('sheet-child-name'),
   sheetChildMeta: $('sheet-child-meta'),
   sheetAutoClubHint: $('sheet-auto-club-hint'),
+  sheetAbsentLockHint: $('sheet-absent-lock-hint'),
   sheetNoteInput: $('sheet-note-input'),
   quickNotesRow: $('quick-notes-row'),
   rangeDetails: $('range-details'),
@@ -237,6 +240,7 @@ const els = {
   rangeBothShifts: $('range-both-shifts'),
   rangeApplyBtn: $('range-apply-btn'),
   sheetAudit: $('sheet-audit'),
+  saveNoteBtn: $('save-note-btn'),
 
   // Missing Kids Sheet
   missingSheetBackdrop: $('missing-sheet-backdrop'),
@@ -269,6 +273,7 @@ const els = {
   // User & Setup Modals
   userModalBackdrop: $('user-modal-backdrop'),
   accountName: $('account-name'),
+  editMyNameBtn: $('edit-my-name-btn'),
   accountEmail: $('account-email'),
   accountRolePill: $('account-role-pill'),
   accountPushToggle: $('account-push-toggle'),
@@ -428,15 +433,21 @@ function render() {
   if (authStatus !== 'authorized') return;
 
   const isAdmin = Boolean(user?.isAdmin);
+  const isLeaderOrAdmin = Boolean(user?.isLeaderOrAdmin);
 
-  if (!isAdmin) {
+  if (!isLeaderOrAdmin) {
     ui.editMode = false;
     ui.swapSourceId = null;
-    if (ui.activeTab === 'team') ui.activeTab = 'bus';
+  }
+  if (!isAdmin && ui.activeTab === 'team') {
+    ui.activeTab = 'bus';
   }
 
   document.querySelectorAll('.admin-only').forEach((el) => {
     el.classList.toggle('hidden', !isAdmin);
+  });
+  document.querySelectorAll('.leader-or-admin-only').forEach((el) => {
+    el.classList.toggle('hidden', !isLeaderOrAdmin);
   });
 
   const isLocal = mode === 'local';
@@ -448,7 +459,11 @@ function render() {
       ? 'מסנכרן עם הצוות...'
       : 'מסונכרן בזמן אמת';
   if (isLocal) {
-    els.demoRoleToggle.textContent = isAdmin ? 'תצוגה: מנהל' : 'תצוגה: מדריך';
+    els.demoRoleToggle.textContent = isAdmin
+      ? 'תצוגה: מנהל'
+      : user?.isLeader
+        ? 'תצוגה: מוביל'
+        : 'תצוגה: מדריך';
   }
 
   if (user?.photoURL) {
@@ -582,8 +597,8 @@ function renderDateHeader() {
       els.editModeTitle.textContent = `החלפת מקום ל-${src?.name || 'מושב פנוי'}`;
       els.editModeDesc.textContent = 'הקש עכשיו על המושב השני כדי להחליף ביניהם.';
     } else {
-      els.editModeTitle.textContent = 'מצב עריכת מקומות ישיבה (מנהל בלבד)';
-      els.editModeDesc.textContent = 'הקש על מושב כדי לערוך שם, חוגים או להחליף מקום.';
+      els.editModeTitle.textContent = 'מצב עריכת מקומות ישיבה (מנהל / מוביל)';
+      els.editModeDesc.textContent = 'הקש על מושב כדי לערוך שם, מרכזון, חוגים או להחליף מקום.';
     }
   }
 }
@@ -934,7 +949,7 @@ function statusLabelHe(state) {
 /* ==================== CLUBS TAB ==================== */
 function renderClubsTab() {
   const seats = Object.values(store.state.seats).filter((s) => s.type === 'child' && s.name);
-  const isAdmin = Boolean(store.state.user?.isAdmin);
+  const canManage = Boolean(store.state.user?.isLeaderOrAdmin);
 
   els.clubsDayTabs.innerHTML = '';
   for (const dayIdx of SCHOOL_DAYS) {
@@ -970,7 +985,7 @@ function renderClubsTab() {
         </div>
       `;
 
-      if (isAdmin) {
+      if (canManage) {
         const rmBtn = document.createElement('button');
         rmBtn.type = 'button';
         rmBtn.className = 'btn-ghost-danger';
@@ -987,7 +1002,7 @@ function renderClubsTab() {
     }
   }
 
-  if (isAdmin) {
+  if (canManage) {
     const eligible = seats
       .filter((s) => !(s.clubDays || []).includes(ui.selectedClubDay))
       .sort((a, b) => a.name.localeCompare(b.name, 'he'));
@@ -1144,23 +1159,23 @@ function renderScheduleSheetContent() {
   const draft = ui.editingSchedCell;
   if (!draft) return;
 
-  const isAdmin = Boolean(store.state.user?.isAdmin);
+  const canManageRoster = Boolean(store.state.user?.isLeaderOrAdmin);
   const me = getCurrentUserRosterIdentity();
   const amAssigned = !draft.cancelled && draft.people.some((p) => isSamePerson(p, me));
 
-  // 1-tap Self Assign button (disabled for non-admin if shift was cancelled by admin)
-  const blockedCancelled = draft.cancelled && !isAdmin;
+  // 1-tap Self Assign button (disabled for regular staff if shift was cancelled by admin/leader)
+  const blockedCancelled = draft.cancelled && !canManageRoster;
   els.schedSelfBtn.disabled = blockedCancelled;
   els.schedSelfBtn.classList.toggle('assigned', amAssigned);
   if (blockedCancelled) {
-    els.schedSelfBtn.textContent = 'המשמרת בוטלה ע״י המנהל (אין הסעה)';
+    els.schedSelfBtn.textContent = 'המשמרת בוטלה ע״י מנהל/מוביל (אין הסעה)';
   } else {
     els.schedSelfBtn.textContent = amAssigned
       ? `✕ הסר אותי (${me.name}) מהמשמרת`
       : `+ שבץ אותי (${me.name})`;
   }
 
-  // Assigned chips (only Admin can remove other people; staff can only remove themselves)
+  // Assigned chips (Admin & Leaders can remove anyone; regular staff can only remove themselves)
   els.schedAssignedList.innerHTML = '';
   if (draft.cancelled) {
     els.schedAssignedList.innerHTML = '<span class="shift-cell-cancelled">מסומן: אין הסעה ביום זה</span>';
@@ -1169,7 +1184,7 @@ function renderScheduleSheetContent() {
   } else {
     draft.people.forEach((person, idx) => {
       const displayName = resolvePersonDisplayName(person);
-      const canRemove = isAdmin || isSamePerson(person, me);
+      const canRemove = canManageRoster || isSamePerson(person, me);
       const chip = document.createElement('span');
       chip.className = 'assigned-chip';
       if (canRemove) {
@@ -1185,8 +1200,8 @@ function renderScheduleSheetContent() {
     });
   }
 
-  // Team multi-pick chips (Admin ONLY — only email-registered team members)
-  if (isAdmin) {
+  // Team multi-pick chips (Admin & Leaders — only email-registered team members)
+  if (canManageRoster) {
     const candidates = getTeamRosterCandidates();
     els.schedTeamChips.innerHTML = '';
     for (const cand of candidates) {
@@ -1216,7 +1231,7 @@ function renderScheduleSheetContent() {
     els.schedAlarmLink.href = buildMorningCalendarUrl(draft.dateKey);
   }
 
-  // Cancel shift button state (Admin only)
+  // Cancel shift button state (Admin & Leaders)
   els.schedCancelShiftBtn.textContent = draft.cancelled
     ? 'בטל ״אין הסעה״'
     : 'סמן ״אין הסעה״ (---)';
@@ -1240,6 +1255,13 @@ function buildHouseOptionsHtml(selectedHouse) {
   ).join('');
 }
 
+function buildRoleOptionsHtml(selectedRole) {
+  return STAFF_ROLE_OPTIONS.map(
+    (opt) =>
+      `<option value="${opt.id}"${selectedRole === opt.id ? ' selected' : ''}>${escapeHtml(opt.label)}</option>`
+  ).join('');
+}
+
 function renderTeamTab() {
   const { accessRequests, approvedStaff } = store.state;
   const adminLower = normalizeEmail(ADMIN_EMAIL);
@@ -1258,17 +1280,22 @@ function renderTeamTab() {
       <div class="pending-approve-bar">
         <input type="text" class="pending-name-input" value="${escapeHtml(req.name || '')}" placeholder="שם בעברית (למשל: גיל)" maxlength="50" />
         <select class="pending-house-select" aria-label="בית ילדים">${buildHouseOptionsHtml('shahaf')}</select>
+        <select class="pending-role-select" aria-label="תפקיד">${buildRoleOptionsHtml('staff')}</select>
         <button type="button" class="btn-approve">אשר</button>
         <button type="button" class="btn-ghost-danger">דחה</button>
       </div>
     `;
     const nameInput = row.querySelector('.pending-name-input');
     const houseSelect = row.querySelector('.pending-house-select');
+    const roleSelect = row.querySelector('.pending-role-select');
     row.querySelector('.btn-approve').addEventListener('click', async () => {
       const chosenName = nameInput.value.trim() || req.name || req.email.split('@')[0];
       const chosenHouse = houseSelect.value || 'both';
-      await store.approveStaff(req.email, chosenName, chosenHouse);
-      showToast(`הגישה של ${chosenName} (${getHouseShortLabel(chosenHouse)}) אושרה`);
+      const chosenRole = roleSelect.value === 'leader' ? 'leader' : 'staff';
+      await store.approveStaff(req.email, chosenName, chosenHouse, chosenRole);
+      showToast(
+        `הגישה של ${chosenName} (${getHouseShortLabel(chosenHouse)}, ${chosenRole === 'leader' ? 'מוביל/ה' : 'מדריך/ה'}) אושרה`
+      );
     });
     row.querySelector('.btn-ghost-danger').addEventListener('click', async () => {
       await store.rejectAccessRequest(req.email);
@@ -1314,22 +1341,31 @@ function renderTeamTab() {
     if (normalizeEmail(member.email) === adminLower) continue;
     const currentName = member.name || member.email.split('@')[0];
     const currentHouse = getStaffHouse(member.email);
+    const currentRole = member.role === 'leader' ? 'leader' : 'staff';
+    const leaderBadge = currentRole === 'leader' ? '<span class="leader-tag">מוביל/ה</span>' : '';
     const row = document.createElement('div');
     row.className = 'team-row';
     row.innerHTML = `
       <div class="team-row-main">
         <strong>
           ${escapeHtml(currentName)}
+          ${leaderBadge}
           <span class="house-pill house-${currentHouse}">${getHouseShortLabel(currentHouse)}</span>
         </strong>
         <span dir="ltr">${escapeHtml(member.email)}</span>
       </div>
       <div class="team-row-actions">
+        <select class="staff-role-select" aria-label="תפקיד עבור ${escapeHtml(currentName)}">${buildRoleOptionsHtml(currentRole)}</select>
         <select class="staff-house-select" aria-label="מרכזון עבור ${escapeHtml(currentName)}">${buildHouseOptionsHtml(currentHouse)}</select>
         <button type="button" class="btn-ghost-edit">ערוך שם</button>
         <button type="button" class="btn-ghost-danger">הסר</button>
       </div>
     `;
+    row.querySelector('.staff-role-select').addEventListener('change', async (e) => {
+      const nextRole = e.target.value === 'leader' ? 'leader' : 'staff';
+      await store.updateStaffRole(member.email, nextRole);
+      showToast(`${currentName} הוגדר/ה כ-${nextRole === 'leader' ? 'מוביל/ה' : 'מדריך/ה'}`);
+    });
     row.querySelector('.staff-house-select').addEventListener('change', async (e) => {
       const nextHouse = e.target.value;
       await store.updateStaffHouse(member.email, nextHouse);
@@ -1365,6 +1401,7 @@ function populateChildSheet(seatId) {
   if (!seat) return;
 
   const isMorning = ui.shift === 'morning';
+  const canMarkAbsent = Boolean(store.state.user?.isLeaderOrAdmin);
   const eff = getEffectiveStatus(seat, ui.dateKey, ui.shift);
   const seatHouse = getSeatHouse(seat);
   const houseMeta = seatHouse ? ` • ${getHouseFullLabel(seatHouse)}` : '';
@@ -1372,6 +1409,12 @@ function populateChildSheet(seatId) {
   els.sheetChildName.textContent = seat.name;
   els.sheetChildMeta.textContent = `${BUS_SHIFTS[ui.shift].fullLabel}${houseMeta} • שורה ${seat.row} • ${COL_LABELS[seat.col] || ''}`;
   els.sheetAutoClubHint.classList.toggle('hidden', isMorning || !eff.hasAutoClub);
+  if (els.sheetAbsentLockHint) {
+    els.sheetAbsentLockHint.classList.toggle('hidden', canMarkAbsent || eff.state !== 'absent');
+  }
+  if (els.saveNoteBtn) {
+    els.saveNoteBtn.disabled = !canMarkAbsent && eff.state === 'absent';
+  }
 
   // Hide "חוג היום" option during morning shift
   const clubOptBtn = document.querySelector('.status-opt[data-state="club"]');
@@ -1401,9 +1444,9 @@ function closeChildSheet() {
   els.childSheetBackdrop.classList.add('hidden');
 }
 
-/* ==================== ADMIN SEAT EDITOR SHEET ==================== */
+/* ==================== SEAT EDITOR SHEET (ADMIN & LEADERS) ==================== */
 function openSeatEditor(seatId) {
-  if (!store.state.user?.isAdmin) return;
+  if (!store.state.user?.isLeaderOrAdmin) return;
   const seat = store.state.seats[seatId];
   if (!seat) return;
 
@@ -1453,7 +1496,14 @@ function bindEvents() {
 
   els.demoRoleToggle.addEventListener('click', () => {
     store.toggleDemoRole();
-    showToast(store.state.user?.isAdmin ? 'עברת לתצוגת מנהל' : 'עברת לתצוגת מדריך (צוות)');
+    const u = store.state.user;
+    showToast(
+      u?.isAdmin
+        ? 'עברת לתצוגת מנהל (אדר)'
+        : u?.isLeader
+          ? 'עברת לתצוגת מוביל/ה (סהר)'
+          : 'עברת לתצוגת מדריך רגיל (גיל)'
+    );
   });
   $('open-setup-guide-btn').addEventListener('click', () => {
     els.setupModalBackdrop.classList.remove('hidden');
@@ -1534,9 +1584,9 @@ function bindEvents() {
     });
   });
 
-  // Admin Edit Seats Mode
+  // Edit Seats Mode (Admin & Leaders)
   els.editSeatsBtn.addEventListener('click', () => {
-    if (!store.state.user?.isAdmin) return;
+    if (!store.state.user?.isLeaderOrAdmin) return;
     ui.editMode = !ui.editMode;
     ui.swapSourceId = null;
     if (ui.editMode) ui.activeTab = 'bus';
@@ -1557,18 +1607,26 @@ function bindEvents() {
     const seat = store.state.seats[seatId];
     if (!seat) return;
 
-    if (ui.editMode && store.state.user?.isAdmin) {
+    if (ui.editMode && store.state.user?.isLeaderOrAdmin) {
       if (ui.swapSourceId) {
         if (ui.swapSourceId === seatId) {
           ui.swapSourceId = null;
           render();
           return;
         }
-        const nameA = store.state.seats[ui.swapSourceId]?.name || 'פנוי';
+        const sourceId = ui.swapSourceId;
+        const nameA = store.state.seats[sourceId]?.name || 'פנוי';
         const nameB = seat.name || 'פנוי';
-        await store.swapSeats(ui.swapSourceId, seatId);
         ui.swapSourceId = null;
-        showToast(`הוחלפו המקומות: ${nameA} ⇄ ${nameB}`);
+        try {
+          await store.swapSeats(sourceId, seatId);
+          render();
+          showToast(`הוחלפו המקומות לצמיתות: ${nameA} ⇄ ${nameB}`);
+        } catch (err) {
+          console.error('Seat swap failed:', err);
+          render();
+          showToast(`שגיאה בהחלפת המקומות (${err?.code || 'בדוק חיבור'})`);
+        }
         return;
       }
       openSeatEditor(seatId);
@@ -1609,11 +1667,20 @@ function bindEvents() {
     btn.addEventListener('click', async () => {
       if (!ui.activeChildSeatId) return;
       const nextState = btn.dataset.state;
+      if (nextState === 'absent' && !store.state.user?.isLeaderOrAdmin) {
+        showToast('רק מנהל או מוביל יכולים לסמן ״לא מגיע״');
+        return;
+      }
       const note = els.sheetNoteInput.value;
       const seat = store.state.seats[ui.activeChildSeatId];
-      await store.setSeatAttendance(ui.dateKey, ui.shift, ui.activeChildSeatId, nextState, note);
-      showToast(`${seat?.name || ''}: ${statusLabelHe(nextState)}`);
-      closeChildSheet();
+      try {
+        await store.setSeatAttendance(ui.dateKey, ui.shift, ui.activeChildSeatId, nextState, note);
+        showToast(`${seat?.name || ''}: ${statusLabelHe(nextState)}`);
+        closeChildSheet();
+      } catch (err) {
+        console.error(err);
+        showToast('שגיאה בשמירת הסטטוס');
+      }
     });
   });
 
@@ -1621,20 +1688,33 @@ function bindEvents() {
     if (!ui.activeChildSeatId) return;
     const seat = store.state.seats[ui.activeChildSeatId];
     const eff = getEffectiveStatus(seat, ui.dateKey, ui.shift);
-    await store.setSeatAttendance(
-      ui.dateKey,
-      ui.shift,
-      ui.activeChildSeatId,
-      eff.state,
-      els.sheetNoteInput.value
-    );
-    showToast('ההערה נשמרה לכולם');
-    closeChildSheet();
+    if (eff.state === 'absent' && !store.state.user?.isLeaderOrAdmin) {
+      showToast('רק מנהל או מוביל יכולים לערוך סימון ״לא מגיע״');
+      return;
+    }
+    try {
+      await store.setSeatAttendance(
+        ui.dateKey,
+        ui.shift,
+        ui.activeChildSeatId,
+        eff.state,
+        els.sheetNoteInput.value
+      );
+      showToast('ההערה נשמרה לכולם');
+      closeChildSheet();
+    } catch (err) {
+      console.error(err);
+      showToast('שגיאה בשמירת ההערה');
+    }
   });
 
-  // Multi-day absence range (e.g. child flying abroad / sick)
+  // Multi-day absence range (Admin & Leaders only)
   els.rangeApplyBtn.addEventListener('click', async () => {
     if (!ui.activeChildSeatId) return;
+    if (!store.state.user?.isLeaderOrAdmin) {
+      showToast('רק מנהל או מוביל יכולים לסמן היעדרות למספר ימים');
+      return;
+    }
     const start = els.rangeStartInput?.value;
     const end = els.rangeEndInput?.value;
     if (!start || !end) {
@@ -1689,10 +1769,10 @@ function bindEvents() {
     openMissingSheet();
   });
 
-  // Seat editor form
+  // Seat editor form (Admin & Leaders)
   $('seat-edit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!ui.editingSeatId || !store.state.user?.isAdmin) return;
+    if (!ui.editingSeatId || !store.state.user?.isLeaderOrAdmin) return;
     const type = els.editSeatType.value;
     const name = type === 'empty' ? '' : els.editSeatName.value.trim();
     const house = type === 'child' ? els.editSeatHouse?.value || 'snunit' : '';
@@ -1703,9 +1783,14 @@ function bindEvents() {
           )
         : [];
 
-    await store.updateSeat(ui.editingSeatId, { type, name, house, clubDays });
-    showToast('המושב עודכן לכל הצוות');
-    closeSeatEditor();
+    try {
+      await store.updateSeat(ui.editingSeatId, { type, name, house, clubDays });
+      showToast('המושב עודכן לצמיתות לכל הצוות');
+      closeSeatEditor();
+    } catch (err) {
+      console.error('Seat update failed:', err);
+      showToast(`שגיאה בשמירת המושב (${err?.code || 'בדוק חיבור'})`);
+    }
   });
 
   $('start-swap-btn').addEventListener('click', () => {
@@ -1739,8 +1824,8 @@ function bindEvents() {
   els.schedSelfBtn.addEventListener('click', () => {
     const draft = ui.editingSchedCell;
     if (!draft) return;
-    const isAdmin = Boolean(store.state.user?.isAdmin);
-    if (draft.cancelled && !isAdmin) return;
+    const canManageRoster = Boolean(store.state.user?.isLeaderOrAdmin);
+    if (draft.cancelled && !canManageRoster) return;
     const me = getCurrentUserRosterIdentity();
     if (!me.name || !me.email) return;
     draft.cancelled = false;
@@ -1754,7 +1839,7 @@ function bindEvents() {
   });
 
   els.schedCancelShiftBtn.addEventListener('click', () => {
-    if (!store.state.user?.isAdmin) return;
+    if (!store.state.user?.isLeaderOrAdmin) return;
     const draft = ui.editingSchedCell;
     if (!draft) return;
     draft.cancelled = !draft.cancelled;
@@ -1776,7 +1861,7 @@ function bindEvents() {
       closeScheduleSheet();
     } catch (err) {
       console.error(err);
-      showToast('שגיאת שמירה — בדוק ש-Firestore Rules עודכנו');
+      showToast('שגיאת שמירה — בדוק הרשאות');
     }
   });
 
@@ -1836,9 +1921,9 @@ function bindEvents() {
     shareWhatsAppText(lines.join('\n'));
   });
 
-  // Clubs tab add button
+  // Clubs tab add button (Admin & Leaders)
   $('club-add-btn').addEventListener('click', async () => {
-    if (!store.state.user?.isAdmin) return;
+    if (!store.state.user?.isLeaderOrAdmin) return;
     const seatId = els.clubAddChildSelect.value;
     if (!seatId) return;
     const seat = store.state.seats[seatId];
@@ -1848,18 +1933,22 @@ function bindEvents() {
     showToast(`${seat.name} נוסף/ה לחוג יום ${DAY_NAMES_HE[ui.selectedClubDay]}`);
   });
 
-  // Team tab add staff form
+  // Team tab add staff form (Admin ONLY)
   $('add-staff-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!store.state.user?.isAdmin) return;
     const emailInput = $('staff-email-input');
     const nameInput = $('staff-name-input');
     const email = emailInput.value.trim();
     if (!email) return;
     const chosenHouse = els.staffHouseSelect?.value || 'both';
-    await store.approveStaff(email, nameInput.value.trim(), chosenHouse);
+    const chosenRole = els.staffRoleSelect?.value === 'leader' ? 'leader' : 'staff';
+    await store.approveStaff(email, nameInput.value.trim(), chosenHouse, chosenRole);
     emailInput.value = '';
     nameInput.value = '';
-    showToast(`איש הצוות נוסף ושויך ל-${getHouseShortLabel(chosenHouse)}`);
+    showToast(
+      `איש הצוות נוסף (${getHouseShortLabel(chosenHouse)}, ${chosenRole === 'leader' ? 'מוביל/ה' : 'מדריך/ה'})`
+    );
   });
 
   // Bottom navigation
@@ -1928,11 +2017,30 @@ function bindEvents() {
     els.accountName.textContent = user?.displayName || 'משתמש';
     els.accountEmail.textContent = user?.email || '';
     els.accountRolePill.textContent = user?.isAdmin
-      ? `הרשאה: מנהל ההסעה • מרכזון: ${myHouseLabel}`
-      : `הרשאה: איש צוות מאושר • מרכזון: ${myHouseLabel}`;
+      ? `הרשאה: מנהל (הכל + ניהול צוות) • מרכזון: ${myHouseLabel}`
+      : user?.isLeader
+        ? `הרשאה: מוביל/ה (מקומות, חוגים, היעדרויות וסידור מלא) • מרכזון: ${myHouseLabel}`
+        : `הרשאה: מדריך/ה (סימון הגעה ושיבוץ עצמי) • מרכזון: ${myHouseLabel}`;
     renderEmailNotifToggles();
     els.signoutBtn.classList.toggle('hidden', mode !== 'firebase');
     els.userModalBackdrop.classList.remove('hidden');
+  });
+
+  // Self display-name rename (available to Admin, Leaders, and Staff for their OWN name only)
+  els.editMyNameBtn.addEventListener('click', async () => {
+    const me = store.state.user;
+    if (!me?.email) return;
+    const currentName = me.displayName || me.email.split('@')[0];
+    const nextName = prompt('שנה את השם שלך לתצוגה (בעברית):', currentName);
+    if (!nextName || !nextName.trim() || nextName.trim() === currentName) return;
+    try {
+      await store.updateStaffName(me.email, nextName.trim());
+      els.accountName.textContent = nextName.trim();
+      showToast(`השם שלך עודכן ל-${nextName.trim()}`);
+    } catch (err) {
+      console.error(err);
+      showToast('שגיאה בעדכון השם');
+    }
   });
 
   $('close-user-modal').addEventListener('click', () => {
@@ -1943,6 +2051,7 @@ function bindEvents() {
   });
 
   $('reset-day-btn').addEventListener('click', async () => {
+    if (!store.state.user?.isLeaderOrAdmin) return;
     const shiftLabel = BUS_SHIFTS[ui.shift].fullLabel;
     if (!confirm(`לנקות את כל סימוני ${shiftLabel} של ${formatDateShort(ui.dateKey)}?`)) {
       return;

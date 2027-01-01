@@ -4,16 +4,16 @@ rules_version = '2';
 // - /config/busLayout: { seats: map (51 fixed seat IDs, each {id, row, col, name<=100, type, house?: ''|'snunit'|'shahaf', clubDays<=5 of int 0..4}), updatedAt: number, updatedBy: string (== userEmail()) }
 // - /attendance/{docId}: ID matches YYYY-MM-DD(_morning)? -> { statuses: map (51 fixed seat IDs, each {state, note<=300, updatedBy<=100, updatedByEmail==userEmail(), updatedAt}), updatedAt: number, dateKey?: YYYY-MM-DD, shift?: 'morning'|'afternoon' }
 // - /schedules/{weekId}: ID matches YYYY-MM-DD -> { weekId?: == weekId, cells: map (15 fixed shift keys, each {people: list<=10 of {name<=100, email<=320}, cancelled: bool, updatedAt: number, updatedBy<=320, updatedByEmail==userEmail()}), updatedAt: number }
-// - /staff/{emailId}: { email: == emailId, name?: <=100, house?: ''|'snunit'|'shahaf'|'both', approved: bool, addedAt?: number, addedBy?: <=320 }
+// - /staff/{emailId}: { email: == emailId, name?: <=100, house?: ''|'snunit'|'shahaf'|'both', role?: 'staff'|'leader', approved: bool, addedAt?: number, addedBy?: <=320 }
 // - /accessRequests/{emailId}: { email: == emailId, name?: <=100, photoURL?: '' | https:// <=2048, requestedAt: number }
 // - /userPrefs/{emailId}: { email: == emailId, emailNotifications: bool, pushNotifications?: bool, fcmTokens?: list<=5 of string(10..512), updatedAt: number }
 // - /reminderLogs/{logId}: server-only (Admin SDK) idempotency logs
 //
 // Access Matrix:
-// - /config/busLayout: read -> isAuthorized(); create, update, delete -> isAdmin()
-// - /attendance/{docId}: read, create, update -> isAuthorized(); delete -> isAdmin()
-// - /schedules/{weekId}: read, create, update -> isAuthorized(); delete -> isAdmin()
-// - /staff/{emailId}: get -> isAuthorized() || self; list -> isAuthorized(); create, update, delete -> isAdmin()
+// - /config/busLayout: read -> isAuthorized(); create, update -> isLeaderOrAdmin(); delete -> isAdmin()
+// - /attendance/{docId}: read, create, update -> isAuthorized() (marking state=='absent' or clearing day -> isLeaderOrAdmin()); delete -> isAdmin()
+// - /schedules/{weekId}: read, create, update -> isAuthorized() (other staff edits & shift cancel -> isLeaderOrAdmin(), regular staff -> self-only); delete -> isAdmin()
+// - /staff/{emailId}: get -> isAuthorized() || self; list -> isAuthorized(); create, delete -> isAdmin(); update -> isAdmin() || (isApprovedStaff() && self && name-only)
 // - /accessRequests/{emailId}: get, delete -> isAdmin() || self; list -> isAdmin(); create, update -> self
 // - /userPrefs/{emailId}: get -> isAdmin() || (isAuthorized() && self); list -> isAdmin(); create, update, delete -> isAuthorized() && self
 // - /reminderLogs/{logId}: deny all client access
@@ -41,6 +41,16 @@ service cloud.firestore {
       return isSignedIn()
         && exists(/databases/$(database)/documents/staff/$(userEmail()))
         && get(/databases/$(database)/documents/staff/$(userEmail())).data.get('approved', false) == true;
+    }
+
+    // Promoted leader (e.g. Snunit/Shahaf co-leader) assigned by admin
+    function isLeader() {
+      return isApprovedStaff()
+        && get(/databases/$(database)/documents/staff/$(userEmail())).data.get('role', 'staff') == 'leader';
+    }
+
+    function isLeaderOrAdmin() {
+      return isAdmin() || isLeader();
     }
 
     function isAuthorized() {
@@ -74,16 +84,15 @@ service cloud.firestore {
         || (clubDays[idx] is int && clubDays[idx] >= 0 && clubDays[idx] <= 4);
     }
 
-    function isValidSeatDef(seat, seatId) {
+    function isValidSeatDefFast(seat, seatId, reqKeys, optKeys, validCols, validTypes, validHouses) {
       return seat is map
-        && seat.keys().hasAll(['id', 'row', 'col', 'name', 'type', 'clubDays'])
-        && seat.keys().hasOnly(['id', 'row', 'col', 'name', 'type', 'clubDays', 'house'])
+        && checkSeatKeysBound(seat.keys(), reqKeys, optKeys)
         && seat.id == seatId
         && seat.row is int && seat.row >= 2 && seat.row <= 14
-        && seat.col in ['lw', 'la', 'mid', 'ra', 'rw']
+        && seat.col in validCols
         && seat.name is string && seat.name.size() <= 100
-        && seat.type in ['child', 'staff', 'empty']
-        && (!('house' in seat) || seat.house in ['', 'snunit', 'shahaf'])
+        && seat.type in validTypes
+        && (!('house' in seat) || seat.house in validHouses)
         && seat.clubDays is list && seat.clubDays.size() <= 5
         && isValidClubDay(seat.clubDays, 0)
         && isValidClubDay(seat.clubDays, 1)
@@ -92,37 +101,63 @@ service cloud.firestore {
         && isValidClubDay(seat.clubDays, 4);
     }
 
-    function checkSeatDefIfChanged(seats, changed, id) {
-      return !(id in changed) || (id in seats && isValidSeatDef(seats[id], id));
-    }
-
     function checkAllSeatDefsInSet(seats, changed) {
-      return checkSeatDefIfChanged(seats, changed, 'r2-lw') && checkSeatDefIfChanged(seats, changed, 'r2-la')
-        && checkSeatDefIfChanged(seats, changed, 'r2-ra') && checkSeatDefIfChanged(seats, changed, 'r2-rw')
-        && checkSeatDefIfChanged(seats, changed, 'r3-lw') && checkSeatDefIfChanged(seats, changed, 'r3-la')
-        && checkSeatDefIfChanged(seats, changed, 'r3-ra') && checkSeatDefIfChanged(seats, changed, 'r3-rw')
-        && checkSeatDefIfChanged(seats, changed, 'r4-lw') && checkSeatDefIfChanged(seats, changed, 'r4-la')
-        && checkSeatDefIfChanged(seats, changed, 'r4-ra') && checkSeatDefIfChanged(seats, changed, 'r4-rw')
-        && checkSeatDefIfChanged(seats, changed, 'r5-lw') && checkSeatDefIfChanged(seats, changed, 'r5-la')
-        && checkSeatDefIfChanged(seats, changed, 'r5-ra') && checkSeatDefIfChanged(seats, changed, 'r5-rw')
-        && checkSeatDefIfChanged(seats, changed, 'r6-lw') && checkSeatDefIfChanged(seats, changed, 'r6-la')
-        && checkSeatDefIfChanged(seats, changed, 'r6-ra') && checkSeatDefIfChanged(seats, changed, 'r6-rw')
-        && checkSeatDefIfChanged(seats, changed, 'r7-lw') && checkSeatDefIfChanged(seats, changed, 'r7-la')
-        && checkSeatDefIfChanged(seats, changed, 'r7-ra') && checkSeatDefIfChanged(seats, changed, 'r7-rw')
-        && checkSeatDefIfChanged(seats, changed, 'r8-lw') && checkSeatDefIfChanged(seats, changed, 'r8-la')
-        && checkSeatDefIfChanged(seats, changed, 'r8-ra') && checkSeatDefIfChanged(seats, changed, 'r8-rw')
-        && checkSeatDefIfChanged(seats, changed, 'r9-lw') && checkSeatDefIfChanged(seats, changed, 'r9-la')
-        && checkSeatDefIfChanged(seats, changed, 'r10-lw') && checkSeatDefIfChanged(seats, changed, 'r10-la')
-        && checkSeatDefIfChanged(seats, changed, 'r10-ra') && checkSeatDefIfChanged(seats, changed, 'r10-rw')
-        && checkSeatDefIfChanged(seats, changed, 'r11-lw') && checkSeatDefIfChanged(seats, changed, 'r11-la')
-        && checkSeatDefIfChanged(seats, changed, 'r11-ra') && checkSeatDefIfChanged(seats, changed, 'r11-rw')
-        && checkSeatDefIfChanged(seats, changed, 'r12-lw') && checkSeatDefIfChanged(seats, changed, 'r12-la')
-        && checkSeatDefIfChanged(seats, changed, 'r12-ra') && checkSeatDefIfChanged(seats, changed, 'r12-rw')
-        && checkSeatDefIfChanged(seats, changed, 'r13-lw') && checkSeatDefIfChanged(seats, changed, 'r13-la')
-        && checkSeatDefIfChanged(seats, changed, 'r13-ra') && checkSeatDefIfChanged(seats, changed, 'r13-rw')
-        && checkSeatDefIfChanged(seats, changed, 'r14-lw') && checkSeatDefIfChanged(seats, changed, 'r14-la')
-        && checkSeatDefIfChanged(seats, changed, 'r14-mid') && checkSeatDefIfChanged(seats, changed, 'r14-ra')
-        && checkSeatDefIfChanged(seats, changed, 'r14-rw');
+      let reqKeys = ['id', 'row', 'col', 'name', 'type', 'clubDays'];
+      let optKeys = ['id', 'row', 'col', 'name', 'type', 'clubDays', 'house'];
+      let validCols = ['lw', 'la', 'mid', 'ra', 'rw'];
+      let validTypes = ['child', 'staff', 'empty'];
+      let validHouses = ['', 'snunit', 'shahaf'];
+      return (!('r2-lw' in changed) || ('r2-lw' in seats && isValidSeatDefFast(seats['r2-lw'], 'r2-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r2-la' in changed) || ('r2-la' in seats && isValidSeatDefFast(seats['r2-la'], 'r2-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r2-ra' in changed) || ('r2-ra' in seats && isValidSeatDefFast(seats['r2-ra'], 'r2-ra', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r2-rw' in changed) || ('r2-rw' in seats && isValidSeatDefFast(seats['r2-rw'], 'r2-rw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r3-lw' in changed) || ('r3-lw' in seats && isValidSeatDefFast(seats['r3-lw'], 'r3-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r3-la' in changed) || ('r3-la' in seats && isValidSeatDefFast(seats['r3-la'], 'r3-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r3-ra' in changed) || ('r3-ra' in seats && isValidSeatDefFast(seats['r3-ra'], 'r3-ra', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r3-rw' in changed) || ('r3-rw' in seats && isValidSeatDefFast(seats['r3-rw'], 'r3-rw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r4-lw' in changed) || ('r4-lw' in seats && isValidSeatDefFast(seats['r4-lw'], 'r4-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r4-la' in changed) || ('r4-la' in seats && isValidSeatDefFast(seats['r4-la'], 'r4-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r4-ra' in changed) || ('r4-ra' in seats && isValidSeatDefFast(seats['r4-ra'], 'r4-ra', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r4-rw' in changed) || ('r4-rw' in seats && isValidSeatDefFast(seats['r4-rw'], 'r4-rw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r5-lw' in changed) || ('r5-lw' in seats && isValidSeatDefFast(seats['r5-lw'], 'r5-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r5-la' in changed) || ('r5-la' in seats && isValidSeatDefFast(seats['r5-la'], 'r5-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r5-ra' in changed) || ('r5-ra' in seats && isValidSeatDefFast(seats['r5-ra'], 'r5-ra', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r5-rw' in changed) || ('r5-rw' in seats && isValidSeatDefFast(seats['r5-rw'], 'r5-rw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r6-lw' in changed) || ('r6-lw' in seats && isValidSeatDefFast(seats['r6-lw'], 'r6-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r6-la' in changed) || ('r6-la' in seats && isValidSeatDefFast(seats['r6-la'], 'r6-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r6-ra' in changed) || ('r6-ra' in seats && isValidSeatDefFast(seats['r6-ra'], 'r6-ra', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r6-rw' in changed) || ('r6-rw' in seats && isValidSeatDefFast(seats['r6-rw'], 'r6-rw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r7-lw' in changed) || ('r7-lw' in seats && isValidSeatDefFast(seats['r7-lw'], 'r7-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r7-la' in changed) || ('r7-la' in seats && isValidSeatDefFast(seats['r7-la'], 'r7-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r7-ra' in changed) || ('r7-ra' in seats && isValidSeatDefFast(seats['r7-ra'], 'r7-ra', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r7-rw' in changed) || ('r7-rw' in seats && isValidSeatDefFast(seats['r7-rw'], 'r7-rw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r8-lw' in changed) || ('r8-lw' in seats && isValidSeatDefFast(seats['r8-lw'], 'r8-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r8-la' in changed) || ('r8-la' in seats && isValidSeatDefFast(seats['r8-la'], 'r8-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r8-ra' in changed) || ('r8-ra' in seats && isValidSeatDefFast(seats['r8-ra'], 'r8-ra', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r8-rw' in changed) || ('r8-rw' in seats && isValidSeatDefFast(seats['r8-rw'], 'r8-rw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r9-lw' in changed) || ('r9-lw' in seats && isValidSeatDefFast(seats['r9-lw'], 'r9-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r9-la' in changed) || ('r9-la' in seats && isValidSeatDefFast(seats['r9-la'], 'r9-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r10-lw' in changed) || ('r10-lw' in seats && isValidSeatDefFast(seats['r10-lw'], 'r10-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r10-la' in changed) || ('r10-la' in seats && isValidSeatDefFast(seats['r10-la'], 'r10-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r10-ra' in changed) || ('r10-ra' in seats && isValidSeatDefFast(seats['r10-ra'], 'r10-ra', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r10-rw' in changed) || ('r10-rw' in seats && isValidSeatDefFast(seats['r10-rw'], 'r10-rw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r11-lw' in changed) || ('r11-lw' in seats && isValidSeatDefFast(seats['r11-lw'], 'r11-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r11-la' in changed) || ('r11-la' in seats && isValidSeatDefFast(seats['r11-la'], 'r11-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r11-ra' in changed) || ('r11-ra' in seats && isValidSeatDefFast(seats['r11-ra'], 'r11-ra', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r11-rw' in changed) || ('r11-rw' in seats && isValidSeatDefFast(seats['r11-rw'], 'r11-rw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r12-lw' in changed) || ('r12-lw' in seats && isValidSeatDefFast(seats['r12-lw'], 'r12-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r12-la' in changed) || ('r12-la' in seats && isValidSeatDefFast(seats['r12-la'], 'r12-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r12-ra' in changed) || ('r12-ra' in seats && isValidSeatDefFast(seats['r12-ra'], 'r12-ra', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r12-rw' in changed) || ('r12-rw' in seats && isValidSeatDefFast(seats['r12-rw'], 'r12-rw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r13-lw' in changed) || ('r13-lw' in seats && isValidSeatDefFast(seats['r13-lw'], 'r13-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r13-la' in changed) || ('r13-la' in seats && isValidSeatDefFast(seats['r13-la'], 'r13-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r13-ra' in changed) || ('r13-ra' in seats && isValidSeatDefFast(seats['r13-ra'], 'r13-ra', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r13-rw' in changed) || ('r13-rw' in seats && isValidSeatDefFast(seats['r13-rw'], 'r13-rw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r14-lw' in changed) || ('r14-lw' in seats && isValidSeatDefFast(seats['r14-lw'], 'r14-lw', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r14-la' in changed) || ('r14-la' in seats && isValidSeatDefFast(seats['r14-la'], 'r14-la', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r14-mid' in changed) || ('r14-mid' in seats && isValidSeatDefFast(seats['r14-mid'], 'r14-mid', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r14-ra' in changed) || ('r14-ra' in seats && isValidSeatDefFast(seats['r14-ra'], 'r14-ra', reqKeys, optKeys, validCols, validTypes, validHouses)))
+        && (!('r14-rw' in changed) || ('r14-rw' in seats && isValidSeatDefFast(seats['r14-rw'], 'r14-rw', reqKeys, optKeys, validCols, validTypes, validHouses)));
     }
 
     function isValidBusLayoutBaseWithIds(data, ids) {
@@ -205,6 +240,7 @@ service cloud.firestore {
         && entry.keys().hasAll(['state', 'note', 'updatedBy', 'updatedByEmail', 'updatedAt'])
         && entry.keys().hasOnly(['state', 'note', 'updatedBy', 'updatedByEmail', 'updatedAt'])
         && entry.state in ['arrived', 'absent', 'club', 'pending']
+        && (entry.state != 'absent' || isLeaderOrAdmin())
         && entry.note is string
         && entry.note.size() <= 300
         && entry.updatedBy is string
@@ -265,7 +301,7 @@ service cloud.firestore {
 
     function isValidAttendanceCreate(data, docId) {
       return isValidAttendanceBase(data, docId)
-        && (data.statuses.size() == 0
+        && ((data.statuses.size() == 0 && isLeaderOrAdmin())
           || (data.statuses.size() == 1 && isValidSeatStatus(data.statuses[data.statuses.keys()[0]])));
     }
 
@@ -279,7 +315,7 @@ service cloud.firestore {
 
     function isValidAttendanceUpdate(data, oldData, docId) {
       return isValidAttendanceBase(data, docId)
-        && (data.statuses.size() == 0
+        && ((data.statuses.size() == 0 && isLeaderOrAdmin())
           || (oldData.get('statuses', {}) is map
             && checkAttendanceDiff(data.statuses, oldData.get('statuses', {}))));
     }
@@ -382,7 +418,7 @@ service cloud.firestore {
       return !(key in changed)
         || (key in newCells
           && isValidScheduleCellObj(newCells[key])
-          && (isAdmin()
+          && (isLeaderOrAdmin()
             || (!(key in oldCells) && isValidStaffNewCell(newCells[key]))
             || ((key in oldCells) && isValidStaffCellUpdate(newCells[key], oldCells[key]))));
     }
@@ -408,7 +444,7 @@ service cloud.firestore {
         && data.cells.size() <= 1
         && (data.cells.size() == 0
           || (isValidScheduleCellObj(data.cells[data.cells.keys()[0]])
-            && (isAdmin() || isValidStaffNewCell(data.cells[data.cells.keys()[0]]))));
+            && (isLeaderOrAdmin() || isValidStaffNewCell(data.cells[data.cells.keys()[0]]))));
     }
 
     function checkScheduleDiff(newCells, oldCells) {
@@ -441,14 +477,24 @@ service cloud.firestore {
 
     function isValidStaff(data, emailId) {
       return data.keys().hasAll(['email', 'approved'])
-        && data.keys().hasOnly(['email', 'name', 'house', 'approved', 'addedAt', 'addedBy'])
+        && data.keys().hasOnly(['email', 'name', 'house', 'role', 'approved', 'addedAt', 'addedBy'])
         && isValidEmailStr(data.email)
         && data.email.lower() == emailId
         && data.approved is bool
         && (!('name' in data) || (data.name is string && data.name.size() <= 100))
         && (!('house' in data) || data.house in ['', 'snunit', 'shahaf', 'both'])
+        && (!('role' in data) || data.role in ['staff', 'leader'])
         && (!('addedAt' in data) || data.addedAt is number)
         && (!('addedBy' in data) || isValidEmailStr(data.addedBy));
+    }
+
+    function isValidSelfStaffNameUpdate(newData, oldData, emailId) {
+      return newData.diff(oldData).affectedKeys().hasOnly(['name'])
+        && ('name' in newData)
+        && newData.name is string
+        && newData.name.size() >= 1
+        && newData.name.size() <= 100
+        && isValidStaff(newData, emailId);
     }
 
     function isValidAccessRequest(data, emailId) {
@@ -484,15 +530,15 @@ service cloud.firestore {
         && data.updatedAt is number;
     }
 
-    // Seating chart & weekly clubs schedule: approved team can read, ONLY admin can edit
+    // Seating chart & weekly clubs schedule: approved team can read, admin & leaders can edit
     match /config/busLayout {
       allow read: if isAuthorized();
-      allow create: if isAdmin() && isValidBusLayoutCreate(request.resource.data);
-      allow update: if isAdmin() && isValidBusLayoutUpdate(request.resource.data, resource.data);
+      allow create: if isLeaderOrAdmin() && isValidBusLayoutCreate(request.resource.data);
+      allow update: if isLeaderOrAdmin() && isValidBusLayoutUpdate(request.resource.data, resource.data);
       allow delete: if isAdmin();
     }
 
-    // Daily attendance (morning & afternoon): approved team + admin can read/write
+    // Daily attendance (morning & afternoon): approved team can mark arrival/club; ONLY admin & leaders can mark absent or clear day
     match /attendance/{docId} {
       allow read: if isAuthorized();
       allow create: if isAuthorized() && isValidAttendanceCreate(request.resource.data, docId);
@@ -500,7 +546,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Weekly escort roster: approved team + admin can read and sign up for shifts
+    // Weekly escort roster: regular staff can add/remove ONLY themselves; admin & leaders control everyone + shift cancellation
     match /schedules/{weekId} {
       allow read: if isAuthorized();
       allow create: if isAuthorized() && isValidScheduleCreate(request.resource.data, weekId);
@@ -508,11 +554,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Approved staff allowlist: approved staff can read names for the roster; ONLY admin can manage
+    // Approved staff allowlist: admin manages everything; approved staff/leaders can update ONLY their own display name
     match /staff/{emailId} {
       allow get: if isAuthorized() || (isSignedIn() && userEmail() == emailId);
       allow list: if isAuthorized();
-      allow create, update: if isAdmin() && isValidStaff(request.resource.data, emailId);
+      allow create: if isAdmin() && isValidStaff(request.resource.data, emailId);
+      allow update: if (isAdmin() && isValidStaff(request.resource.data, emailId))
+        || (isApprovedStaff() && userEmail() == emailId && isValidSelfStaffNameUpdate(request.resource.data, resource.data, emailId));
       allow delete: if isAdmin();
     }
 

@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=10" />
+  <link rel="stylesheet" href="./styles.css?v=11" />
 </head>
 <body>
   <!-- ================= AUTH / GATE SCREENS ================= -->
@@ -71,7 +71,7 @@
         <span class="demo-text">לחץ להגדרת Firebase (חינם, 2 דק׳) לכניסת Google וסנכרון בין כל הטלפונים.</span>
       </div>
       <div class="demo-banner-actions">
-        <button id="demo-role-toggle" type="button" class="demo-btn-chip" title="החלף תצוגה בין מנהל למדריך">תצוגה: מנהל</button>
+        <button id="demo-role-toggle" type="button" class="demo-btn-chip" title="החלף תצוגה בין מנהל, מוביל ומדריך">תצוגה: מנהל</button>
         <button id="open-setup-guide-btn" type="button" class="demo-btn-primary">הגדר סנכרון</button>
       </div>
     </div>
@@ -108,7 +108,7 @@
             </svg>
           </button>
 
-          <button id="edit-seats-btn" type="button" class="icon-btn admin-only hidden" aria-label="עריכת מקומות ישיבה" title="עריכת מקומות ישיבה">
+          <button id="edit-seats-btn" type="button" class="icon-btn leader-or-admin-only hidden" aria-label="עריכת מקומות ישיבה" title="עריכת מקומות ישיבה">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 20h9"/>
               <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
@@ -261,7 +261,7 @@
       <div id="clubs-day-tabs" class="day-pills"></div>
       <div id="clubs-list-container" class="clubs-card-list"></div>
 
-      <div id="clubs-admin-add" class="admin-panel-box admin-only hidden">
+      <div id="clubs-admin-add" class="admin-panel-box leader-or-admin-only hidden">
         <h3>הוסף ילד לחוג ביום <span id="clubs-selected-day-label">ראשון</span></h3>
         <div class="inline-form">
           <select id="club-add-child-select" aria-label="בחר ילד להוספה לחוג"></select>
@@ -345,7 +345,7 @@
       <div class="section-header">
         <div>
           <h2>ניהול צוות ואישור כניסה</h2>
-          <p class="section-sub">רק כתובות המייל שברשימה יכולות להיכנס לאפליקציה ולסמן נוכחות. עריכת מקומות ישיבה פתוחה רק למנהל.</p>
+          <p class="section-sub">ניהול צוות פתוח למנהל בלבד. ניתן לשייך כל איש צוות למרכזון ולהגדיר תפקיד (מדריך או מוביל).</p>
         </div>
       </div>
 
@@ -365,6 +365,10 @@
             <option value="shahaf">שחף (ד׳–ו׳)</option>
             <option value="snunit">סנונית (א׳–ג׳)</option>
             <option value="both">שניהם / כללי</option>
+          </select>
+          <select id="staff-role-select" aria-label="תפקיד">
+            <option value="staff">מדריך/ה</option>
+            <option value="leader">מוביל/ה</option>
           </select>
           <button type="submit" class="btn-primary">אשר כניסה</button>
         </form>
@@ -441,12 +445,16 @@
         לילד/ה יש חוג קבוע ביום זה. ניתן לשנות להיום בלבד (למשל אם החוג בוטל).
       </div>
 
+      <div id="sheet-absent-lock-hint" class="club-hint hidden">
+        סומן כ״לא מגיע״ ע״י מנהל/מוביל. אם הילד עלה להסעה בכל זאת ניתן לסמן ✓ הגיע להסעה.
+      </div>
+
       <div class="status-grid">
         <button type="button" class="status-opt opt-arrived" data-state="arrived">
           <span class="opt-icon">✓</span>
           <span>הגיע להסעה</span>
         </button>
-        <button type="button" class="status-opt opt-absent" data-state="absent">
+        <button type="button" class="status-opt opt-absent leader-or-admin-only" data-state="absent">
           <span class="opt-icon">✕</span>
           <span>לא מגיע (הורה הודיע)</span>
         </button>
@@ -466,8 +474,8 @@
         <div id="quick-notes-row" class="quick-notes"></div>
       </div>
 
-      <!-- Multi-day Absence Range (e.g. Abroad / Sick) -->
-      <details id="range-details" class="range-details">
+      <!-- Multi-day Absence Range (Admin & Leaders only) -->
+      <details id="range-details" class="range-details leader-or-admin-only hidden">
         <summary>
           <span>✈️ היעדרות למספר ימים (למשל חו״ל)</span>
           <span>▾</span>
@@ -553,7 +561,10 @@
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <div>
-          <h2 id="account-name">משתמש</h2>
+          <div class="account-name-row">
+            <h2 id="account-name">משתמש</h2>
+            <button id="edit-my-name-btn" type="button" class="btn-inline-rename">✏️ ערוך את השם שלי</button>
+          </div>
           <p id="account-email" class="sheet-meta" dir="ltr"></p>
         </div>
         <button id="close-user-modal" type="button" class="close-btn" aria-label="סגור">✕</button>
@@ -589,7 +600,7 @@
 
       <div class="account-actions">
         <button id="account-missing-btn" type="button" class="btn-whatsapp full-width">💬 מי עדיין לא סומן? (שליחה לוואטסאפ)</button>
-        <button id="reset-day-btn" type="button" class="btn-secondary full-width">נקה סימוני היום (שמור חוגים אוטומטיים)</button>
+        <button id="reset-day-btn" type="button" class="btn-secondary full-width leader-or-admin-only hidden">נקה סימוני היום (שמור חוגים אוטומטיים)</button>
         <button id="account-setup-btn" type="button" class="btn-secondary full-width">הגדרת Firebase וסנכרון ענן</button>
         <button id="signout-btn" type="button" class="btn-danger full-width hidden">התנתק מחשבון Google</button>
       </div>
@@ -670,9 +681,9 @@
         <div id="sched-assigned-list" class="assigned-chips"></div>
       </div>
 
-      <!-- Quick Pick Team Members (Admin only — regular staff assign only themselves) -->
-      <div id="sched-team-section" class="sched-section admin-only hidden">
-        <label>שבץ / הסר חברי צוות רשומים (מנהל בלבד):</label>
+      <!-- Quick Pick Team Members (Admin & Leaders — regular staff assign only themselves) -->
+      <div id="sched-team-section" class="sched-section leader-or-admin-only hidden">
+        <label>שבץ / הסר חברי צוות רשומים (מנהל / מוביל):</label>
         <div id="sched-team-chips" class="team-pick-chips"></div>
       </div>
 
@@ -682,7 +693,7 @@
       </a>
 
       <div class="sched-sheet-footer">
-        <button id="sched-cancel-shift-btn" type="button" class="btn-ghost-danger admin-only hidden">סמן ״אין הסעה״ (---)</button>
+        <button id="sched-cancel-shift-btn" type="button" class="btn-ghost-danger leader-or-admin-only hidden">סמן ״אין הסעה״ (---)</button>
         <button id="sched-save-btn" type="button" class="btn-primary">שמור שיבוץ</button>
       </div>
     </div>
@@ -691,6 +702,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=10"></script>
+  <script type="module" src="./app.js?v=11"></script>
 </body>
 </html>
