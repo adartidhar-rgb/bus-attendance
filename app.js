@@ -900,7 +900,7 @@ function sendMissingKidsWhatsApp() {
       `חסרים כרגע מ${hLabel} ב${shiftLabel} (יום ${DAY_NAMES_HE[weekday]} ${formatDateShort(ui.dateKey)}):`
     );
     for (const s of missingKids) {
-      lines.push(`• ${s.name} (שורה ${s.row})`);
+      lines.push(`• ${s.name}`);
     }
   } else {
     lines.push(
@@ -911,14 +911,14 @@ function sendMissingKidsWhatsApp() {
     const otherKids = missingKids.filter((s) => !getSeatHouse(s));
     if (shahafKids.length > 0) {
       lines.push('\n*שחף (ד׳–ו׳):*');
-      for (const s of shahafKids) lines.push(`• ${s.name} (שורה ${s.row})`);
+      for (const s of shahafKids) lines.push(`• ${s.name}`);
     }
     if (snunitKids.length > 0) {
       lines.push('\n*סנונית (א׳–ג׳):*');
-      for (const s of snunitKids) lines.push(`• ${s.name} (שורה ${s.row})`);
+      for (const s of snunitKids) lines.push(`• ${s.name}`);
     }
     for (const s of otherKids) {
-      lines.push(`• ${s.name} (שורה ${s.row})`);
+      lines.push(`• ${s.name}`);
     }
   }
   shareWhatsAppText(lines.join('\n'));
