@@ -72,11 +72,20 @@ function formatTimeHe(ts) {
 }
 
 /* ==================== UI STATE ==================== */
+const FIT_MODE_KEY = 'bus_app_fit_mode_v1';
+
 const ui = {
   activeTab: 'bus', // 'bus' | 'clubs' | 'team'
   dateKey: getTodayIsraelKey(),
   filter: 'all', // 'all' | 'missing' | 'club' | 'absent'
   search: '',
+  fitMode: (() => {
+    try {
+      return localStorage.getItem(FIT_MODE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  })(),
   editMode: false,
   swapSourceId: null,
   activeChildSeatId: null,
@@ -101,6 +110,8 @@ const els = {
   syncDot: $('sync-dot'),
   syncLabel: $('sync-label'),
 
+  fitModeBtn: $('fit-mode-btn'),
+  fitModeLabel: $('fit-mode-label'),
   searchBar: $('search-bar'),
   searchInput: $('search-input'),
   busControls: $('bus-controls'),
@@ -284,6 +295,14 @@ function render() {
   els.tabClubs.classList.toggle('hidden', ui.activeTab !== 'clubs');
   els.tabTeam.classList.toggle('hidden', ui.activeTab !== 'team');
   els.busControls.classList.toggle('hidden', ui.activeTab !== 'bus');
+
+  // Fit-all-on-screen mode (applies only on bus tab)
+  const fitActive = ui.fitMode && ui.activeTab === 'bus';
+  els.appShell.classList.toggle('fit-mode', fitActive);
+  els.fitModeBtn.classList.toggle('hidden', ui.activeTab !== 'bus');
+  els.fitModeBtn.classList.toggle('active', ui.fitMode);
+  els.fitModeBtn.setAttribute('aria-pressed', String(ui.fitMode));
+  els.fitModeLabel.textContent = ui.fitMode ? 'רגיל' : 'מסך מלא';
 
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === ui.activeTab);
@@ -723,6 +742,16 @@ function bindEvents() {
   });
   $('open-setup-guide-btn').addEventListener('click', () => {
     els.setupModalBackdrop.classList.remove('hidden');
+  });
+
+  // Fit-to-screen toggle
+  els.fitModeBtn.addEventListener('click', () => {
+    ui.fitMode = !ui.fitMode;
+    try {
+      localStorage.setItem(FIT_MODE_KEY, ui.fitMode ? '1' : '0');
+    } catch {}
+    render();
+    showToast(ui.fitMode ? 'תצוגת כל האוטובוס במסך אחד' : 'חזרה לתצוגה רגילה');
   });
 
   // Search

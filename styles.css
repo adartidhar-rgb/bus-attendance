@@ -1482,6 +1482,327 @@ button, input, select {
   to { transform: translateY(0); opacity: 1; }
 }
 
+.fit-toggle-btn {
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.fit-toggle-btn.active {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #ffffff;
+}
+
+/* ================= FIT-ALL-ON-SCREEN MODE (NO VERTICAL SCROLL) ================= */
+.app-shell.fit-mode {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+.app-shell.fit-mode .app-header {
+  padding: 6px 10px 6px;
+  flex-shrink: 0;
+}
+
+.app-shell.fit-mode .brand-icon {
+  width: 26px;
+  height: 26px;
+}
+
+.app-shell.fit-mode .app-title {
+  font-size: 0.94rem;
+}
+
+.app-shell.fit-mode .sync-line {
+  font-size: 0.66rem;
+  margin-top: 0;
+}
+
+.app-shell.fit-mode .icon-btn,
+.app-shell.fit-mode .avatar-btn,
+.app-shell.fit-mode .fit-toggle-btn {
+  height: 32px;
+}
+
+.app-shell.fit-mode .icon-btn,
+.app-shell.fit-mode .avatar-btn {
+  width: 32px;
+}
+
+.app-shell.fit-mode .fit-toggle-btn {
+  padding: 0 8px;
+  font-size: 0.73rem;
+}
+
+.app-shell.fit-mode .bus-controls {
+  margin-top: 5px;
+  gap: 4px;
+}
+
+.app-shell.fit-mode .date-nav {
+  padding: 2px;
+  border-radius: 9px;
+}
+
+.app-shell.fit-mode .date-arrow {
+  width: 26px;
+  height: 26px;
+}
+
+.app-shell.fit-mode .date-display {
+  padding: 1px 6px;
+  gap: 5px;
+}
+
+.app-shell.fit-mode .date-day {
+  font-size: 0.82rem;
+}
+
+.app-shell.fit-mode .date-num {
+  font-size: 0.76rem;
+}
+
+.app-shell.fit-mode .today-pill {
+  font-size: 0.62rem;
+  padding: 1px 5px;
+}
+
+.app-shell.fit-mode .stats-bar {
+  gap: 4px;
+}
+
+.app-shell.fit-mode .stat-chip {
+  flex-direction: row;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 4px;
+  border-radius: 8px;
+}
+
+.app-shell.fit-mode .stat-label {
+  font-size: 0.66rem;
+}
+
+.app-shell.fit-mode .stat-val {
+  font-size: 0.78rem;
+}
+
+.app-shell.fit-mode .main-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 5px 6px calc(56px + var(--safe-bottom));
+  overflow: hidden;
+}
+
+.app-shell.fit-mode .edit-mode-banner {
+  padding: 5px 9px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+}
+
+.app-shell.fit-mode .edit-mode-banner p,
+.app-shell.fit-mode .weekend-notice,
+.app-shell.fit-mode .info-strip,
+.app-shell.fit-mode .legend-strip,
+.app-shell.fit-mode .windshield,
+.app-shell.fit-mode .bus-rear {
+  display: none !important;
+}
+
+.app-shell.fit-mode .bus-wrapper {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-shell.fit-mode .bus-chassis {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px 22px 14px 14px;
+  padding: 5px 5px 6px;
+}
+
+.app-shell.fit-mode .bus-front {
+  margin-bottom: 4px;
+  flex-shrink: 0;
+}
+
+.app-shell.fit-mode .cab-row {
+  padding: 0 2px 4px;
+  border-bottom-width: 1.5px;
+}
+
+.app-shell.fit-mode .driver-box {
+  padding: 2px 8px;
+  font-size: 0.68rem;
+  border-radius: 7px;
+  gap: 4px;
+}
+
+.app-shell.fit-mode .driver-box svg {
+  width: 14px;
+  height: 14px;
+}
+
+.app-shell.fit-mode .front-aisle-label {
+  font-size: 0.64rem;
+}
+
+.app-shell.fit-mode .front-door-box {
+  padding: 2px 7px;
+  font-size: 0.66rem;
+  border-radius: 7px;
+}
+
+.app-shell.fit-mode .bus-seats-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: repeat(13, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.app-shell.fit-mode .bus-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 18px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 3px;
+  min-height: 0;
+}
+
+.app-shell.fit-mode .bus-row.back-bench {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+  padding-top: 3px;
+  margin-top: 0;
+  border-top-width: 1.5px;
+}
+
+.app-shell.fit-mode .aisle-cell {
+  font-size: 0.6rem;
+  border-radius: 4px;
+}
+
+.app-shell.fit-mode .middle-door-cell {
+  min-height: 0;
+  flex-direction: row;
+  gap: 4px;
+  border-radius: 8px;
+  font-size: 0.68rem;
+  border-width: 1.5px;
+}
+
+.app-shell.fit-mode .middle-door-cell small {
+  display: none;
+}
+
+.app-shell.fit-mode .seat-card {
+  min-height: 0;
+  height: 100%;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 5px 2px 3px;
+  gap: 3px;
+  border-radius: 8px;
+  border-width: 1.2px;
+}
+
+.app-shell.fit-mode .seat-card.type-staff,
+.app-shell.fit-mode .seat-card.type-empty {
+  justify-content: center;
+  padding: 2px 4px;
+}
+
+.app-shell.fit-mode .seat-staff-label,
+.app-shell.fit-mode .seat-empty-label {
+  font-size: 0.68rem;
+}
+
+.app-shell.fit-mode .seat-name-btn {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-size: 0.72rem;
+  line-height: 1.05;
+  padding: 0;
+}
+
+.app-shell.fit-mode .bus-row.back-bench .seat-card {
+  padding: 2px 3px 2px 2px;
+  gap: 2px;
+}
+
+.app-shell.fit-mode .bus-row.back-bench .seat-name-btn {
+  font-size: 0.63rem;
+}
+
+.app-shell.fit-mode .check-square {
+  width: 24px;
+  height: 24px;
+  max-height: calc(100% - 2px);
+  flex-shrink: 0;
+  border-radius: 6px;
+  border-width: 1.5px;
+}
+
+.app-shell.fit-mode .bus-row.back-bench .check-square {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+
+.app-shell.fit-mode .check-square .sq-symbol {
+  font-size: 0.85rem;
+}
+
+.app-shell.fit-mode .check-square .sq-sub {
+  display: none;
+}
+
+.app-shell.fit-mode .seat-edit-pill {
+  font-size: 0.58rem;
+  padding: 1px 5px;
+}
+
+.app-shell.fit-mode .seat-note-dot {
+  top: 2px;
+  left: 2px;
+  width: 5px;
+  height: 5px;
+}
+
+.app-shell.fit-mode .bottom-nav {
+  padding: 3px 8px calc(3px + var(--safe-bottom));
+}
+
+.app-shell.fit-mode .nav-item {
+  padding: 3px 4px;
+  gap: 1px;
+  font-size: 0.68rem;
+}
+
+.app-shell.fit-mode .nav-item svg {
+  width: 18px;
+  height: 18px;
+}
+
 @media (max-width: 375px) {
   .bus-chassis {
     padding: 10px 5px 12px;
@@ -1496,5 +1817,12 @@ button, input, select {
   .check-square {
     width: 38px;
     height: 38px;
+  }
+  .app-shell.fit-mode .seat-name-btn {
+    font-size: 0.66rem;
+  }
+  .app-shell.fit-mode .check-square {
+    width: 21px;
+    height: 21px;
   }
 }
