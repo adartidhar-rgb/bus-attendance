@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
 </head>
 <body>
   <!-- ================= AUTH / GATE SCREENS ================= -->
@@ -568,21 +568,15 @@
 
       <!-- Currently Assigned Escorts (supports multiple!) -->
       <div class="sched-section">
-        <label>משובצים כרגע (אפשר לשבץ כמה מלווים יחד):</label>
+        <label>משובצים כרגע במשמרת:</label>
         <div id="sched-assigned-list" class="assigned-chips"></div>
       </div>
 
-      <!-- Quick Pick Team Members -->
-      <div class="sched-section">
-        <label>הוסף / הסר מהצוות:</label>
+      <!-- Quick Pick Team Members (Admin only — regular staff assign only themselves) -->
+      <div id="sched-team-section" class="sched-section admin-only hidden">
+        <label>שבץ / הסר חברי צוות רשומים (מנהל בלבד):</label>
         <div id="sched-team-chips" class="team-pick-chips"></div>
       </div>
-
-      <!-- Add Custom Name -->
-      <form id="sched-custom-form" class="inline-form sched-custom-form">
-        <input id="sched-custom-input" type="text" placeholder="הוסף שם נוסף (למשל: מאיר)..." maxlength="24" />
-        <button type="submit" class="btn-secondary">הוסף</button>
-      </form>
 
       <!-- Morning Alarm / Calendar Reminder Button (shown for morning shifts) -->
       <a id="sched-alarm-link" href="#" target="_blank" rel="noopener" class="btn-alarm full-width hidden">
@@ -590,7 +584,7 @@
       </a>
 
       <div class="sched-sheet-footer">
-        <button id="sched-cancel-shift-btn" type="button" class="btn-ghost-danger">סמן ״אין הסעה״ (---)</button>
+        <button id="sched-cancel-shift-btn" type="button" class="btn-ghost-danger admin-only hidden">סמן ״אין הסעה״ (---)</button>
         <button id="sched-save-btn" type="button" class="btn-primary">שמור שיבוץ</button>
       </div>
     </div>
@@ -599,6 +593,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=6"></script>
+  <script type="module" src="./app.js?v=7"></script>
 </body>
 </html>

@@ -4,7 +4,6 @@ import {
   DAY_NAMES_HE,
   DAY_SHORT_HE,
   DEFAULT_BUS_ROWS,
-  DEFAULT_ESCORT_NAMES,
   ESCORT_ROWS,
   QUICK_ABSENCE_NOTES,
   SCHOOL_DAYS,
@@ -241,7 +240,6 @@ const els = {
   schedSelfBtn: $('sched-self-btn'),
   schedAssignedList: $('sched-assigned-list'),
   schedTeamChips: $('sched-team-chips'),
-  schedCustomInput: $('sched-custom-input'),
   schedAlarmLink: $('sched-alarm-link'),
   schedCancelShiftBtn: $('sched-cancel-shift-btn'),
 
@@ -329,6 +327,27 @@ function isSamePerson(a, b) {
   const emailB = normalizeEmail(b?.email);
   if (emailA && emailB) return emailA === emailB;
   return (a?.name || '').trim() === (b?.name || '').trim();
+}
+
+function getAdminDisplayName() {
+  const adminRec = store.state.approvedStaff.find(
+    (s) => normalizeEmail(s.email) === normalizeEmail(ADMIN_EMAIL)
+  );
+  if (adminRec?.name) return adminRec.name.trim();
+  if (store.state.user?.isAdmin && store.state.user?.displayName) {
+    return store.state.user.displayName.trim();
+  }
+  return 'אדר';
+}
+
+function resolvePersonDisplayName(person) {
+  const email = normalizeEmail(person?.email);
+  if (email) {
+    const rec = store.state.approvedStaff.find((s) => normalizeEmail(s.email) === email);
+    if (rec?.name) return rec.name.trim();
+    if (email === normalizeEmail(ADMIN_EMAIL)) return getAdminDisplayName();
+  }
+  return (person?.name || '').trim();
 }
 
 /* ==================== MAIN RENDER ==================== */
@@ -473,7 +492,7 @@ function renderDateHeader() {
   const people = cell?.cancelled ? [] : cell?.people || [];
 
   if (SCHOOL_DAYS.includes(weekday) && people.length > 0) {
-    els.busEscortsNames.textContent = people.map((p) => p.name).join(', ');
+    els.busEscortsNames.textContent = people.map((p) => resolvePersonDisplayName(p)).join(', ');
     els.busEscortsStrip.classList.remove('hidden');
   } else {
     els.busEscortsStrip.classList.add('hidden');
@@ -790,7 +809,7 @@ function renderScheduleTab() {
         bodyHtml = people
           .map(
             (p) =>
-              `<span class="escort-pill${isSamePerson(p, me) ? ' is-me' : ''}">${escapeHtml(p.name)}</span>`
+              `<span class="escort-pill${isSamePerson(p, me) ? ' is-me' : ''}">${escapeHtml(resolvePersonDisplayName(p))}</span>`
           )
           .join('');
       }
@@ -814,36 +833,24 @@ function renderScheduleTab() {
   els.scheduleBoard.appendChild(frag);
 }
 
+// Only registered & approved users with a real Google email appear in the roster picker
 function getTeamRosterCandidates() {
   const map = new Map();
   const add = (name, email) => {
-    const cleanName = (name || '').trim();
     const cleanEmail = normalizeEmail(email);
-    if (!cleanName) return;
-    const key = cleanEmail || cleanName;
-    if (!map.has(key)) {
-      map.set(key, { name: cleanName, email: cleanEmail });
+    const cleanName = (name || '').trim() || cleanEmail.split('@')[0];
+    if (!cleanEmail || !cleanName) return;
+    if (!map.has(cleanEmail)) {
+      map.set(cleanEmail, { name: cleanName, email: cleanEmail });
     }
   };
 
-  // Current logged-in user first
-  const me = getCurrentUserRosterIdentity();
-  if (me.name) add(me.name, me.email);
+  // Admin first
+  add(getAdminDisplayName(), ADMIN_EMAIL);
 
-  // Admin
-  add('אדר', ADMIN_EMAIL);
-
-  // Approved staff from Firebase
+  // Approved staff with real emails from Firebase
   for (const s of store.state.approvedStaff) {
     add(s.name || s.email.split('@')[0], s.email);
-  }
-
-  // Default team names from the Excel (only if not already matched by name)
-  const existingNames = new Set(Array.from(map.values()).map((v) => v.name));
-  for (const defName of DEFAULT_ESCORT_NAMES) {
-    if (!existingNames.has(defName)) {
-      add(defName, '');
-    }
   }
 
   return Array.from(map.values());
@@ -860,13 +867,15 @@ function openScheduleSheet(weekId, dayIdx, rowId) {
     dayIdx,
     rowId,
     dateKey,
-    people: (existing.people || []).map((p) => ({ name: p.name, email: p.email || '' })),
+    people: (existing.people || []).map((p) => ({
+      name: resolvePersonDisplayName(p),
+      email: normalizeEmail(p.email || ''),
+    })),
     cancelled: Boolean(existing.cancelled),
   };
 
   els.schedSheetTitle.textContent = rowDef?.label || '';
   els.schedSheetMeta.textContent = `יום ${DAY_NAMES_HE[dayIdx]} • ${formatDateShort(dateKey)}${rowDef?.timeHint ? ` • התייצבות ${rowDef.timeHint}` : ''}`;
-  els.schedCustomInput.value = '';
 
   renderScheduleSheetContent();
   els.scheduleSheetBackdrop.classList.remove('hidden');
@@ -876,16 +885,23 @@ function renderScheduleSheetContent() {
   const draft = ui.editingSchedCell;
   if (!draft) return;
 
+  const isAdmin = Boolean(store.state.user?.isAdmin);
   const me = getCurrentUserRosterIdentity();
   const amAssigned = !draft.cancelled && draft.people.some((p) => isSamePerson(p, me));
 
-  // 1-tap Self Assign button
+  // 1-tap Self Assign button (disabled for non-admin if shift was cancelled by admin)
+  const blockedCancelled = draft.cancelled && !isAdmin;
+  els.schedSelfBtn.disabled = blockedCancelled;
   els.schedSelfBtn.classList.toggle('assigned', amAssigned);
-  els.schedSelfBtn.textContent = amAssigned
-    ? `✕ הסר אותי (${me.name}) מהמשמרת`
-    : `+ שבץ אותי (${me.name})`;
+  if (blockedCancelled) {
+    els.schedSelfBtn.textContent = 'המשמרת בוטלה ע״י המנהל (אין הסעה)';
+  } else {
+    els.schedSelfBtn.textContent = amAssigned
+      ? `✕ הסר אותי (${me.name}) מהמשמרת`
+      : `+ שבץ אותי (${me.name})`;
+  }
 
-  // Assigned chips
+  // Assigned chips (only Admin can remove other people; staff can only remove themselves)
   els.schedAssignedList.innerHTML = '';
   if (draft.cancelled) {
     els.schedAssignedList.innerHTML = '<span class="shift-cell-cancelled">מסומן: אין הסעה ביום זה</span>';
@@ -893,37 +909,45 @@ function renderScheduleSheetContent() {
     els.schedAssignedList.innerHTML = '<span class="shift-cell-empty">עדיין לא שובצו מלווים</span>';
   } else {
     draft.people.forEach((person, idx) => {
+      const displayName = resolvePersonDisplayName(person);
+      const canRemove = isAdmin || isSamePerson(person, me);
       const chip = document.createElement('span');
       chip.className = 'assigned-chip';
-      chip.innerHTML = `<span>${escapeHtml(person.name)}</span><button type="button" aria-label="הסר ${escapeHtml(person.name)}">✕</button>`;
-      chip.querySelector('button').addEventListener('click', () => {
-        draft.people.splice(idx, 1);
-        renderScheduleSheetContent();
-      });
+      if (canRemove) {
+        chip.innerHTML = `<span>${escapeHtml(displayName)}</span><button type="button" aria-label="הסר ${escapeHtml(displayName)}">✕</button>`;
+        chip.querySelector('button').addEventListener('click', () => {
+          draft.people.splice(idx, 1);
+          renderScheduleSheetContent();
+        });
+      } else {
+        chip.innerHTML = `<span>${escapeHtml(displayName)}</span>`;
+      }
       els.schedAssignedList.appendChild(chip);
     });
   }
 
-  // Team multi-pick chips
-  const candidates = getTeamRosterCandidates();
-  els.schedTeamChips.innerHTML = '';
-  for (const cand of candidates) {
-    const picked = !draft.cancelled && draft.people.some((p) => isSamePerson(p, cand));
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `team-pick-chip${picked ? ' picked' : ''}`;
-    btn.textContent = picked ? `✓ ${cand.name}` : `+ ${cand.name}`;
-    btn.addEventListener('click', () => {
-      draft.cancelled = false;
-      const idx = draft.people.findIndex((p) => isSamePerson(p, cand));
-      if (idx >= 0) {
-        draft.people.splice(idx, 1);
-      } else {
-        draft.people.push({ name: cand.name, email: cand.email });
-      }
-      renderScheduleSheetContent();
-    });
-    els.schedTeamChips.appendChild(btn);
+  // Team multi-pick chips (Admin ONLY — only email-registered team members)
+  if (isAdmin) {
+    const candidates = getTeamRosterCandidates();
+    els.schedTeamChips.innerHTML = '';
+    for (const cand of candidates) {
+      const picked = !draft.cancelled && draft.people.some((p) => isSamePerson(p, cand));
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `team-pick-chip${picked ? ' picked' : ''}`;
+      btn.textContent = picked ? `✓ ${cand.name}` : `+ ${cand.name}`;
+      btn.addEventListener('click', () => {
+        draft.cancelled = false;
+        const idx = draft.people.findIndex((p) => isSamePerson(p, cand));
+        if (idx >= 0) {
+          draft.people.splice(idx, 1);
+        } else {
+          draft.people.push({ name: cand.name, email: cand.email });
+        }
+        renderScheduleSheetContent();
+      });
+      els.schedTeamChips.appendChild(btn);
+    }
   }
 
   // Morning Calendar Alarm button
@@ -933,7 +957,7 @@ function renderScheduleSheetContent() {
     els.schedAlarmLink.href = buildMorningCalendarUrl(draft.dateKey);
   }
 
-  // Cancel shift button state
+  // Cancel shift button state (Admin only)
   els.schedCancelShiftBtn.textContent = draft.cancelled
     ? 'בטל ״אין הסעה״'
     : 'סמן ״אין הסעה״ (---)';
@@ -952,26 +976,30 @@ function shareWhatsAppText(text) {
 /* ==================== TEAM TAB (ADMIN ONLY) ==================== */
 function renderTeamTab() {
   const { accessRequests, approvedStaff } = store.state;
+  const adminLower = normalizeEmail(ADMIN_EMAIL);
 
   els.pendingRequestsSection.classList.toggle('hidden', accessRequests.length === 0);
   els.pendingRequestsList.innerHTML = '';
 
   for (const req of accessRequests) {
     const row = document.createElement('div');
-    row.className = 'team-row';
+    row.className = 'team-row pending-row-col';
     row.innerHTML = `
       <div class="team-row-main">
         <strong>${escapeHtml(req.name || req.email)}</strong>
         <span dir="ltr">${escapeHtml(req.email)}</span>
       </div>
-      <div class="team-row-actions">
+      <div class="pending-approve-bar">
+        <input type="text" class="pending-name-input" value="${escapeHtml(req.name || '')}" placeholder="שם בעברית (למשל: גיל)" maxlength="50" />
         <button type="button" class="btn-approve">אשר</button>
         <button type="button" class="btn-ghost-danger">דחה</button>
       </div>
     `;
+    const nameInput = row.querySelector('.pending-name-input');
     row.querySelector('.btn-approve').addEventListener('click', async () => {
-      await store.approveStaff(req.email, req.name);
-      showToast(`הגישה של ${req.name || req.email} אושרה`);
+      const chosenName = nameInput.value.trim() || req.name || req.email.split('@')[0];
+      await store.approveStaff(req.email, chosenName);
+      showToast(`הגישה של ${chosenName} אושרה`);
     });
     row.querySelector('.btn-ghost-danger').addEventListener('click', async () => {
       await store.rejectAccessRequest(req.email);
@@ -980,28 +1008,49 @@ function renderTeamTab() {
     els.pendingRequestsList.appendChild(row);
   }
 
-  els.approvedStaffList.innerHTML = `
-    <div class="team-row">
-      <div class="team-row-main">
-        <strong>מנהל ההסעה (עריכת מושבים + אישורים)</strong>
-        <span dir="ltr">${escapeHtml(ADMIN_EMAIL)}</span>
-      </div>
-      <span class="admin-tag">מנהל</span>
+  // Admin pinned row with Hebrew name editor
+  const adminDisplayName = getAdminDisplayName();
+  els.approvedStaffList.innerHTML = '';
+  const adminRow = document.createElement('div');
+  adminRow.className = 'team-row';
+  adminRow.innerHTML = `
+    <div class="team-row-main">
+      <strong>${escapeHtml(adminDisplayName)} <span class="admin-tag">מנהל</span></strong>
+      <span dir="ltr">${escapeHtml(ADMIN_EMAIL)}</span>
+    </div>
+    <div class="team-row-actions">
+      <button type="button" class="btn-ghost-edit">ערוך שם</button>
     </div>
   `;
+  adminRow.querySelector('.btn-ghost-edit').addEventListener('click', async () => {
+    const nextName = prompt('הכנס את השם שלך לתצוגה (בעברית):', adminDisplayName);
+    if (!nextName || !nextName.trim()) return;
+    await store.updateStaffName(ADMIN_EMAIL, nextName.trim());
+    showToast(`השם עודכן ל-${nextName.trim()}`);
+  });
+  els.approvedStaffList.appendChild(adminRow);
 
   for (const member of approvedStaff) {
+    if (normalizeEmail(member.email) === adminLower) continue;
+    const currentName = member.name || member.email.split('@')[0];
     const row = document.createElement('div');
     row.className = 'team-row';
     row.innerHTML = `
       <div class="team-row-main">
-        <strong>${escapeHtml(member.name || member.email)}</strong>
+        <strong>${escapeHtml(currentName)}</strong>
         <span dir="ltr">${escapeHtml(member.email)}</span>
       </div>
       <div class="team-row-actions">
-        <button type="button" class="btn-ghost-danger">הסר גישה</button>
+        <button type="button" class="btn-ghost-edit">ערוך שם</button>
+        <button type="button" class="btn-ghost-danger">הסר</button>
       </div>
     `;
+    row.querySelector('.btn-ghost-edit').addEventListener('click', async () => {
+      const nextName = prompt(`שנה שם לתצוגה עבור ${member.email}:`, currentName);
+      if (!nextName || !nextName.trim()) return;
+      await store.updateStaffName(member.email, nextName.trim());
+      showToast(`השם עודכן ל-${nextName.trim()}`);
+    });
     row.querySelector('.btn-ghost-danger').addEventListener('click', async () => {
       await store.removeStaff(member.email);
       showToast(`הגישה של ${member.email} הוסרה`);
@@ -1337,8 +1386,10 @@ function bindEvents() {
   els.schedSelfBtn.addEventListener('click', () => {
     const draft = ui.editingSchedCell;
     if (!draft) return;
+    const isAdmin = Boolean(store.state.user?.isAdmin);
+    if (draft.cancelled && !isAdmin) return;
     const me = getCurrentUserRosterIdentity();
-    if (!me.name) return;
+    if (!me.name || !me.email) return;
     draft.cancelled = false;
     const idx = draft.people.findIndex((p) => isSamePerson(p, me));
     if (idx >= 0) {
@@ -1349,21 +1400,8 @@ function bindEvents() {
     renderScheduleSheetContent();
   });
 
-  $('sched-custom-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const draft = ui.editingSchedCell;
-    if (!draft) return;
-    const name = els.schedCustomInput.value.trim();
-    if (!name) return;
-    draft.cancelled = false;
-    if (!draft.people.some((p) => p.name === name)) {
-      draft.people.push({ name, email: '' });
-    }
-    els.schedCustomInput.value = '';
-    renderScheduleSheetContent();
-  });
-
   els.schedCancelShiftBtn.addEventListener('click', () => {
+    if (!store.state.user?.isAdmin) return;
     const draft = ui.editingSchedCell;
     if (!draft) return;
     draft.cancelled = !draft.cancelled;
@@ -1414,7 +1452,7 @@ function bindEvents() {
       const val = cell?.cancelled
         ? 'אין הסעה'
         : cell?.people?.length
-          ? cell.people.map((p) => p.name).join(', ')
+          ? cell.people.map((p) => resolvePersonDisplayName(p)).join(', ')
           : 'טרם שובץ';
       const hint = row.id === 'morning' ? ' (להיות בתחנה ב-7:15)' : '';
       lines.push(`• ${row.label}${hint}: ${val}`);
@@ -1435,7 +1473,7 @@ function bindEvents() {
         const names = cell?.cancelled
           ? '---'
           : cell?.people?.length
-            ? cell.people.map((p) => p.name).join(', ')
+            ? cell.people.map((p) => resolvePersonDisplayName(p)).join(', ')
             : 'חסר';
         dayParts.push(`${row.label.replace('הסעת ', '').replace('הסעה ', '')}: ${names}`);
       }

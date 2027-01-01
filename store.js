@@ -377,6 +377,11 @@ export class BusStore {
         });
         list.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email, 'he'));
         this.state.approvedStaff = list;
+        const myEmailNow = normalizeEmail(this.state.user?.email);
+        const myRec = list.find((s) => normalizeEmail(s.email) === myEmailNow);
+        if (myRec?.name && this.state.user) {
+          this.state.user = { ...this.state.user, displayName: myRec.name };
+        }
         this.emit();
       },
       (err) => {
@@ -689,6 +694,38 @@ export class BusStore {
       this.state.accessRequests = this.state.accessRequests.filter((r) => r.email !== clean);
       this.writeLocal(LOCAL_KEYS.staff, this.state.approvedStaff);
       this.writeLocal(LOCAL_KEYS.requests, this.state.accessRequests);
+      this.emit();
+    }
+  }
+
+  async updateStaffName(email, newName) {
+    if (!this.state.user?.isAdmin) return;
+    const clean = normalizeEmail(email);
+    const trimmed = (newName || '').trim();
+    if (!clean || !trimmed) return;
+
+    const existing = this.state.approvedStaff.find((s) => normalizeEmail(s.email) === clean);
+    const entry = {
+      email: clean,
+      name: trimmed,
+      approved: true,
+      addedAt: existing?.addedAt || Date.now(),
+      addedBy: existing?.addedBy || this.state.user.email,
+    };
+
+    if (isAdminEmail(clean) && this.state.user) {
+      this.state.user = { ...this.state.user, displayName: trimmed };
+    }
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      await fsMod.setDoc(fsMod.doc(db, 'staff', clean), entry);
+    } else {
+      this.state.approvedStaff = [
+        ...this.state.approvedStaff.filter((s) => normalizeEmail(s.email) !== clean),
+        entry,
+      ];
+      this.writeLocal(LOCAL_KEYS.staff, this.state.approvedStaff);
       this.emit();
     }
   }

@@ -120,6 +120,7 @@ export function buildMorningIcs(dateKey, name) {
 
 export function groupTomorrowRecipients(cells, tomorrowDay, team, optedOutEmails = new Set()) {
   const emailByName = new Map(team.map((t) => [t.name.trim(), t.email.trim().toLowerCase()]));
+  const nameByEmail = new Map(team.map((t) => [t.email.trim().toLowerCase(), t.name.trim()]));
   const byRecipient = new Map();
 
   // Evening reminder is ONLY for morning bus escorts (not afternoon and not magen)
@@ -127,12 +128,15 @@ export function groupTomorrowRecipients(cells, tomorrowDay, team, optedOutEmails
   if (!cell || cell.cancelled || !Array.isArray(cell.people)) return [];
 
   for (const person of cell.people) {
-    const name = (person?.name || '').trim();
-    const email = (person?.email || emailByName.get(name) || '').trim().toLowerCase();
+    const rawName = (person?.name || '').trim();
+    const email = (person?.email || emailByName.get(rawName) || '').trim().toLowerCase();
     if (!email || optedOutEmails.has(email)) continue;
 
+    // Prefer the latest Hebrew name saved in the staff roster for this email
+    const displayName = nameByEmail.get(email) || rawName || email.split('@')[0];
+
     if (!byRecipient.has(email)) {
-      byRecipient.set(email, { name: name || email.split('@')[0], email });
+      byRecipient.set(email, { name: displayName, email });
     }
   }
 
@@ -189,18 +193,26 @@ async function getOptedOutEmails(db) {
 
 async function getAllTeamEmails(db) {
   const staffSnap = await db.collection('staff').get();
-  const team = [{ email: ADMIN_EMAIL, name: 'אדר' }];
-  const seen = new Set([ADMIN_EMAIL.toLowerCase()]);
+  const adminLower = ADMIN_EMAIL.toLowerCase();
+  let adminName = 'אדר';
+  const members = [];
+  const seen = new Set([adminLower]);
 
   staffSnap.forEach((doc) => {
     const data = doc.data();
     const email = (doc.id || data?.email || '').trim().toLowerCase();
-    if (data?.approved && email && !seen.has(email)) {
+    if (!email) return;
+    if (email === adminLower) {
+      if (data?.name) adminName = String(data.name).trim();
+      return;
+    }
+    if (data?.approved && !seen.has(email)) {
       seen.add(email);
-      team.push({ email, name: (data.name || email.split('@')[0]).trim() });
+      members.push({ email, name: (data.name || email.split('@')[0]).trim() });
     }
   });
-  return team;
+
+  return [{ email: adminLower, name: adminName }, ...members];
 }
 
 async function alreadySent(db, logId) {

@@ -156,17 +156,3 @@ export const ESCORT_ROWS = [
   { id: 'magen', label: 'הסעה למגן', timeHint: '' },
 ];
 
-// Default quick-pick team names from the existing Excel (merged dynamically with approved Firebase staff)
-export const DEFAULT_ESCORT_NAMES = [
-  'אדר',
-  'מיקה',
-  'גיל',
-  'סהר',
-  'שקד',
-  'ארבל',
-  'חן',
-  'חן ב.',
-  'זהר',
-  'מאיר',
-];
-
