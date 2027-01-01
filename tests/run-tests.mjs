@@ -261,10 +261,11 @@ test('firestore.rules enforces email_verified, house & push schemas, locks busLa
   assert.ok(/match \/reminderLogs\/\{logId\}[\s\S]*allow read, write: if false;/.test(rules));
 });
 
-test('firebase-config.js points to live project nirim-bus-7e96a without placeholders', () => {
+test('firebase-config.js points to live project nirim-bus-7e96a with live Web Push VAPID key', () => {
   const cfg = fs.readFileSync(new URL('../firebase-config.js', import.meta.url), 'utf8');
   assert.ok(cfg.includes('nirim-bus-7e96a'));
   assert.ok(!cfg.includes("apiKey: 'PASTE_YOUR_"));
+  assert.ok(!cfg.includes("fcmVapidKey = 'PASTE_YOUR_"));
 });
 
 console.log(`\nResults: ${passed} passed, ${failed} failed\n`);

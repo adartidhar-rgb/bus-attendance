@@ -28,8 +28,8 @@ export function isFirebaseConfigured() {
   );
 }
 
-// Optional Web Push VAPID key (Firebase Console -> Project Settings -> Cloud Messaging -> Web Push certificates)
-export const fcmVapidKey = 'PASTE_YOUR_VAPID_KEY';
+// Web Push VAPID public key (Firebase Console -> Project Settings -> Cloud Messaging -> Web Push certificates)
+export const fcmVapidKey = 'BH4BE5vhDwc7c3YY0FFwCwoRn2uDqdcG2-N_Fg3uQyZm-jhBdAZb6cAL8I6PqpWdZFf6Jmw0FC358wDHKpjzM3k';
 
 export function isPushConfigured() {
   return Boolean(fcmVapidKey) && !fcmVapidKey.includes('PASTE_YOUR_');
