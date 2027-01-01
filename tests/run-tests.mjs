@@ -21,6 +21,12 @@ import {
   resolveScheduledAction,
   shiftDateKey,
 } from '../scripts/send-reminders.mjs';
+import {
+  buildAbsencePushPayload,
+  evaluateQuotaCircuitBreaker,
+  extractAlertIdFromEvent,
+  resolveAlertRecipientEmails,
+} from '../functions/lib/absence-push.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -336,6 +342,84 @@ test('shouldReceiveAbsenceAlert respects exact targetEmails list and excludes se
   assert.equal(shouldReceiveAbsenceAlert(houseOnlyAlert, 'noa@gmail.com', 'snunit'), true);
   assert.equal(shouldReceiveAbsenceAlert(houseOnlyAlert, 'gil@gmail.com', 'shahaf'), false);
   assert.equal(shouldReceiveAbsenceAlert(houseOnlyAlert, 'shaked@gmail.com', 'both'), true);
+});
+
+test('sendAbsencePush extracts alertId cleanly from Eventarc Firestore CloudEvent subject', () => {
+  assert.equal(
+    extractAlertIdFromEvent({ subject: 'documents/absenceAlerts/abc_123' }),
+    'abc_123'
+  );
+  assert.equal(
+    extractAlertIdFromEvent({ document: 'projects/nirim-bus-7e96a/databases/(default)/documents/absenceAlerts/xyz999' }),
+    'xyz999'
+  );
+  assert.equal(extractAlertIdFromEvent({ subject: 'documents/other/foo' }), '');
+});
+
+test('90% quota circuit breaker allows normal traffic, trips automatically at 90% daily/monthly, and stays paused', () => {
+  const day1 = new Date('2027-01-03T10:00:00Z');
+  const day2 = new Date('2027-01-04T10:00:00Z');
+  const cfg = { dailyLimit: 100, monthlyLimit: 500, shutoffRatio: 0.9 }; // 90/day, 450/month
+
+  // Normal usage under 90%
+  const ok = evaluateQuotaCircuitBreaker(
+    { dayKey: '2027-01-03', monthKey: '2027-01', dailyCount: 88, monthlyCount: 88, paused: false },
+    day1,
+    cfg
+  );
+  assert.equal(ok.allowed, true);
+  assert.equal(ok.justTripped, false);
+  assert.equal(ok.nextState.dailyCount, 89);
+
+  // Hits 90% daily threshold -> automatically pauses!
+  const dailyTrip = evaluateQuotaCircuitBreaker(ok.nextState, day1, cfg);
+  assert.equal(dailyTrip.allowed, false);
+  assert.equal(dailyTrip.justTripped, true);
+  assert.equal(dailyTrip.nextState.paused, true);
+  assert.ok(dailyTrip.reason.includes('daily_90_percent'));
+
+  // Subsequent calls remain permanently paused (no duplicate admin warning)
+  const stillPaused = evaluateQuotaCircuitBreaker(dailyTrip.nextState, day2, cfg);
+  assert.equal(stillPaused.allowed, false);
+  assert.equal(stillPaused.justTripped, false);
+
+  // Monthly 90% threshold across a new day -> automatically pauses!
+  const monthlyTrip = evaluateQuotaCircuitBreaker(
+    { dayKey: '2027-01-03', monthKey: '2027-01', dailyCount: 50, monthlyCount: 449, paused: false },
+    day2,
+    cfg
+  );
+  assert.equal(monthlyTrip.allowed, false);
+  assert.equal(monthlyTrip.justTripped, true);
+  assert.equal(monthlyTrip.nextState.paused, true);
+  assert.equal(monthlyTrip.nextState.dailyCount, 1); // rolled over to day2
+  assert.equal(monthlyTrip.nextState.monthlyCount, 450);
+  assert.ok(monthlyTrip.reason.includes('monthly_90_percent'));
+});
+
+test('sendAbsencePush resolves exact recipients (excluding sender) and builds valid OS Web Push payload', () => {
+  const recipients = resolveAlertRecipientEmails({
+    createdByEmail: 'adartidhar@gmail.com',
+    targetEmails: ['gil@gmail.com', 'adartidhar@gmail.com', 'GIL@gmail.com'],
+  });
+  assert.deepEqual(recipients, ['gil@gmail.com']);
+
+  // Empty explicit targetEmails sends to nobody
+  assert.deepEqual(
+    resolveAlertRecipientEmails({ createdByEmail: 'adartidhar@gmail.com', targetEmails: [] }),
+    []
+  );
+
+  const payload = buildAbsencePushPayload({
+    alertId: 'a123',
+    alert: { childName: 'אביגיל', shift: 'afternoon', dateKey: '2027-01-03', note: '' },
+    tokens: ['tok_1234567890'],
+    todayKey: '2027-01-03',
+  });
+  assert.equal(payload.notification.body, 'אביגיל לא מגיע בהסעת צהריים היום (יום ראשון 03/01)');
+  assert.equal(payload.data.tag, 'bus-absence-a123');
+  assert.equal(payload.webpush.notification.tag, 'bus-absence-a123');
+  assert.ok(payload.webpush.notification.icon.endsWith('/icons/icon-192.png'));
 });
 
 test('firebase-config.js points to live project nirim-bus-7e96a with live Web Push VAPID key', () => {

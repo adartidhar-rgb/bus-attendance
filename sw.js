@@ -1,12 +1,12 @@
-const CACHE_NAME = 'bus-attendance-v12';
+const CACHE_NAME = 'bus-attendance-v13';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=12',
+  './styles.css?v=13',
   './data.js',
   './firebase-config.js',
   './store.js',
-  './app.js?v=12',
+  './app.js?v=13',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -63,6 +63,7 @@ self.addEventListener('push', (event) => {
   const title = notif.title || data.title || 'תזכורת הסעה 🚌';
   const body = notif.body || data.body || '';
   const targetUrl = data.url || './';
+  const tag = data.tag || notif.tag || undefined;
 
   event.waitUntil(
     self.registration.showNotification(title, {
@@ -71,6 +72,7 @@ self.addEventListener('push', (event) => {
       badge: './icons/icon-192.png',
       dir: 'rtl',
       lang: 'he',
+      tag,
       vibrate: [180, 80, 180],
       data: { url: targetUrl },
     })

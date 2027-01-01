@@ -662,11 +662,12 @@ function renderAlertRecipientsPicker() {
   els.alertRecipientsChips.appendChild(frag);
 }
 
-function fireLocalAlertNotification(title, body) {
+function fireLocalAlertNotification(title, body, alertId = '') {
   try {
     if (navigator.vibrate) navigator.vibrate([180, 80, 180]);
   } catch {}
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  const tag = alertId ? `bus-absence-${alertId}` : `bus-absence-${Date.now()}`;
   try {
     if ('serviceWorker' in navigator && navigator.serviceWorker.ready) {
       navigator.serviceWorker.ready
@@ -674,22 +675,22 @@ function fireLocalAlertNotification(title, body) {
           if (reg && typeof reg.showNotification === 'function') {
             return reg.showNotification(title, {
               body,
-              icon: './icon.svg',
-              badge: './icon.svg',
+              icon: './icons/icon-192.png',
+              badge: './icons/icon-192.png',
               dir: 'rtl',
               lang: 'he',
-              tag: `bus-absence-${Date.now()}`,
+              tag,
             });
           }
-          new Notification(title, { body, icon: './icon.svg', dir: 'rtl', lang: 'he' });
+          new Notification(title, { body, icon: './icons/icon-192.png', dir: 'rtl', lang: 'he', tag });
         })
         .catch(() => {
           try {
-            new Notification(title, { body, icon: './icon.svg', dir: 'rtl', lang: 'he' });
+            new Notification(title, { body, icon: './icons/icon-192.png', dir: 'rtl', lang: 'he', tag });
           } catch {}
         });
     } else {
-      new Notification(title, { body, icon: './icon.svg', dir: 'rtl', lang: 'he' });
+      new Notification(title, { body, icon: './icons/icon-192.png', dir: 'rtl', lang: 'he', tag });
     }
   } catch {}
 }
@@ -740,7 +741,7 @@ function renderAbsenceAlerts() {
 
     if ((alert.createdAt || 0) >= appBootTime - 5000 && !notifiedAlertIds.has(alert.id)) {
       notifiedAlertIds.add(alert.id);
-      fireLocalAlertNotification('עדכון היעדרות בהסעה 🚌', msg);
+      fireLocalAlertNotification('עדכון היעדרות בהסעה 🚌', msg, alert.id);
     }
   }
 
