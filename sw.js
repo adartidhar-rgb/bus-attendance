@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bus-attendance-v1';
+const CACHE_NAME = 'bus-attendance-v2';
 const APP_SHELL = [
   './',
   './index.html',
