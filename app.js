@@ -10,7 +10,9 @@ import {
   SCHOOL_DAYS,
   STAFF_HOUSE_OPTIONS,
   STAFF_ROLE_OPTIONS,
+  formatAbsenceAlertMessage,
   getSeatHouse,
+  shouldReceiveAbsenceAlert,
 } from './data.js';
 import { BusStore, getAttendanceKey, normalizeEmail } from './store.js';
 
@@ -24,6 +26,11 @@ const COL_LABELS = {
 
 const APP_PUBLIC_URL = 'https://adartidhar-rgb.github.io/bus-attendance/';
 const FIT_MODE_KEY = 'bus_app_fit_mode_v1';
+const DISMISSED_ALERTS_KEY = 'bus_app_dismissed_alerts_v1';
+
+const appBootTime = Date.now();
+const notifiedAlertIds = new Set();
+let lastAbsenceWaMessage = '';
 
 const store = new BusStore();
 
@@ -191,6 +198,12 @@ const els = {
   weekendNotice: $('weekend-notice'),
   busEscortsStrip: $('bus-escorts-strip'),
   busEscortsNames: $('bus-escorts-names'),
+  absenceAlertsStack: $('absence-alerts-stack'),
+  absenceWaBar: $('absence-wa-bar'),
+  absenceWaBarTitle: $('absence-wa-bar-title'),
+  absenceWaBarMsg: $('absence-wa-bar-msg'),
+  absenceWaSendBtn: $('absence-wa-send-btn'),
+  absenceWaCloseBtn: $('absence-wa-close-btn'),
   missingBarBtn: $('missing-bar-btn'),
   missingBarText: $('missing-bar-text'),
   legendClubItem: $('legend-club-item'),
@@ -280,6 +293,9 @@ const els = {
   accountPushDesc: $('account-push-desc'),
   accountNotifToggle: $('account-notif-toggle'),
   accountNotifDesc: $('account-notif-desc'),
+  accountAlertRecipientsBox: $('account-alert-recipients-box'),
+  alertRecipientsSummary: $('alert-recipients-summary'),
+  alertRecipientsChips: $('alert-recipients-chips'),
   signoutBtn: $('signout-btn'),
   setupModalBackdrop: $('setup-modal-backdrop'),
 
@@ -500,6 +516,7 @@ function render() {
   if (ui.activeTab === 'bus') {
     renderDateHeader();
     renderBusGrid();
+    renderAbsenceAlerts();
   } else if (ui.activeTab === 'clubs') {
     renderClubsTab();
   } else if (ui.activeTab === 'schedule') {
@@ -515,6 +532,262 @@ function render() {
   }
   if (!els.missingSheetBackdrop.classList.contains('hidden')) {
     renderMissingSheet();
+  }
+  if (!els.userModalBackdrop.classList.contains('hidden') && isLeaderOrAdmin) {
+    renderAlertRecipientsPicker();
+  }
+}
+
+function getDismissedAlertIds(email) {
+  const clean = normalizeEmail(email);
+  if (!clean) return [];
+  try {
+    const raw = localStorage.getItem(DISMISSED_ALERTS_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    return Array.isArray(map[clean]) ? map[clean] : [];
+  } catch {
+    return [];
+  }
+}
+
+function dismissAlertId(email, alertId) {
+  const clean = normalizeEmail(email);
+  if (!clean || !alertId) return;
+  try {
+    const raw = localStorage.getItem(DISMISSED_ALERTS_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    const prev = Array.isArray(map[clean]) ? map[clean] : [];
+    if (!prev.includes(alertId)) {
+      map[clean] = [...prev, alertId].slice(-50);
+      localStorage.setItem(DISMISSED_ALERTS_KEY, JSON.stringify(map));
+    }
+  } catch {}
+}
+
+function getEffectiveAlertRecipientEmails() {
+  const myEmail = normalizeEmail(store.state.user?.email);
+  if (!myEmail) return [];
+
+  if (store.state.alertRecipientsCustom) {
+    return Array.from(
+      new Set(
+        (store.state.alertRecipients || [])
+          .map((e) => normalizeEmail(e))
+          .filter((e) => e && e !== myEmail)
+      )
+    );
+  }
+
+  // Default before first customization: all registered staff in my own house (or 'both')
+  const myHouse = getCurrentUserHouse();
+  const candidates = getTeamRosterCandidates().filter((c) => normalizeEmail(c.email) !== myEmail);
+  return candidates
+    .filter((c) => {
+      if (myHouse !== 'shahaf' && myHouse !== 'snunit') return true;
+      const cHouse = getStaffHouse(c.email);
+      return cHouse === myHouse || cHouse === 'both';
+    })
+    .map((c) => normalizeEmail(c.email))
+    .slice(0, 15);
+}
+
+function renderAlertRecipientsPicker() {
+  if (!els.alertRecipientsChips || !store.state.user?.isLeaderOrAdmin) return;
+  const myEmail = normalizeEmail(store.state.user.email);
+  const myHouse = getCurrentUserHouse();
+  const candidates = getTeamRosterCandidates()
+    .filter((c) => normalizeEmail(c.email) !== myEmail)
+    .sort((a, b) => {
+      const rank = (email) => {
+        const h = getStaffHouse(email);
+        if (h === myHouse) return 0;
+        if (h === 'both') return 1;
+        return 2;
+      };
+      const diff = rank(a.email) - rank(b.email);
+      if (diff !== 0) return diff;
+      return a.name.localeCompare(b.name, 'he');
+    });
+
+  const activeSet = new Set(getEffectiveAlertRecipientEmails());
+  const selectedNames = candidates
+    .filter((c) => activeSet.has(normalizeEmail(c.email)))
+    .map((c) => c.name);
+
+  if (els.alertRecipientsSummary) {
+    if (candidates.length === 0) {
+      els.alertRecipientsSummary.textContent = 'אין עדיין חברי צוות נוספים רשומים.';
+    } else if (selectedNames.length === 0) {
+      els.alertRecipientsSummary.textContent =
+        'כבוי — אף אחד לא נבחר לקבל ממך התראת היעדרות (לחץ על שם להפעלה)';
+    } else {
+      els.alertRecipientsSummary.textContent =
+        `נשלח אוטומטית אל: ${selectedNames.join(', ')} • נשמר לתמיד (לחץ לשינוי)`;
+    }
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const cand of candidates) {
+    const cleanEmail = normalizeEmail(cand.email);
+    const isSelected = activeSet.has(cleanEmail);
+    const h = getStaffHouse(cleanEmail);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `team-pick-chip${isSelected ? ' selected' : ''}`;
+    btn.dataset.email = cleanEmail;
+    btn.setAttribute('aria-pressed', String(isSelected));
+    btn.innerHTML = `${isSelected ? '✓ ' : ''}${escapeHtml(cand.name)}<span class="chip-house-tag">(${escapeHtml(getHouseShortLabel(h))})</span>`;
+    btn.addEventListener('click', async () => {
+      const nextSet = new Set(getEffectiveAlertRecipientEmails());
+      if (nextSet.has(cleanEmail)) {
+        nextSet.delete(cleanEmail);
+      } else {
+        if (nextSet.size >= 15) {
+          showToast('ניתן לבחור עד 15 מקבלי התראה');
+          return;
+        }
+        nextSet.add(cleanEmail);
+      }
+      try {
+        await store.setAlertRecipients(Array.from(nextSet));
+        showToast('רשימת מקבלי ההתראה נשמרה לתמיד');
+      } catch (err) {
+        console.error('Failed saving alert recipients:', err);
+        showToast('שגיאה בשמירת מקבלי ההתראה');
+      }
+    });
+    frag.appendChild(btn);
+  }
+  els.alertRecipientsChips.innerHTML = '';
+  els.alertRecipientsChips.appendChild(frag);
+}
+
+function fireLocalAlertNotification(title, body) {
+  try {
+    if (navigator.vibrate) navigator.vibrate([180, 80, 180]);
+  } catch {}
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  try {
+    if ('serviceWorker' in navigator && navigator.serviceWorker.ready) {
+      navigator.serviceWorker.ready
+        .then((reg) => {
+          if (reg && typeof reg.showNotification === 'function') {
+            return reg.showNotification(title, {
+              body,
+              icon: './icon.svg',
+              badge: './icon.svg',
+              dir: 'rtl',
+              lang: 'he',
+              tag: `bus-absence-${Date.now()}`,
+            });
+          }
+          new Notification(title, { body, icon: './icon.svg', dir: 'rtl', lang: 'he' });
+        })
+        .catch(() => {
+          try {
+            new Notification(title, { body, icon: './icon.svg', dir: 'rtl', lang: 'he' });
+          } catch {}
+        });
+    } else {
+      new Notification(title, { body, icon: './icon.svg', dir: 'rtl', lang: 'he' });
+    }
+  } catch {}
+}
+
+function renderAbsenceAlerts() {
+  if (!els.absenceAlertsStack) return;
+  const myEmail = normalizeEmail(store.state.user?.email);
+  const myHouse = getCurrentUserHouse();
+  const dismissed = new Set(getDismissedAlertIds(myEmail));
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const todayKey = getTodayIsraelKey();
+
+  const visible = (store.state.absenceAlerts || [])
+    .filter(
+      (a) =>
+        a &&
+        (a.createdAt || 0) >= cutoff &&
+        !dismissed.has(a.id) &&
+        shouldReceiveAbsenceAlert(a, myEmail, myHouse)
+    )
+    .slice(0, 5);
+
+  if (visible.length === 0) {
+    els.absenceAlertsStack.classList.add('hidden');
+    els.absenceAlertsStack.innerHTML = '';
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const alert of visible) {
+    const msg = formatAbsenceAlertMessage(alert, todayKey);
+    const card = document.createElement('div');
+    card.className = 'absence-alert-card';
+    card.dataset.alertId = alert.id;
+    card.innerHTML = `
+      <div class="absence-alert-main">
+        <span class="absence-alert-badge">🔔 עדכון היעדרות</span>
+        <p class="absence-alert-text">${escapeHtml(msg)}</p>
+        <span class="absence-alert-meta">סומן ע״י ${escapeHtml(alert.createdBy || 'מנהל')} • ${escapeHtml(formatTimeHe(alert.createdAt))}</span>
+      </div>
+      <button type="button" class="btn-alert-dismiss">הבנתי ✓</button>
+    `;
+    card.querySelector('.btn-alert-dismiss').addEventListener('click', () => {
+      dismissAlertId(myEmail, alert.id);
+      renderAbsenceAlerts();
+    });
+    frag.appendChild(card);
+
+    if ((alert.createdAt || 0) >= appBootTime - 5000 && !notifiedAlertIds.has(alert.id)) {
+      notifiedAlertIds.add(alert.id);
+      fireLocalAlertNotification('עדכון היעדרות בהסעה 🚌', msg);
+    }
+  }
+
+  els.absenceAlertsStack.innerHTML = '';
+  els.absenceAlertsStack.appendChild(frag);
+  els.absenceAlertsStack.classList.remove('hidden');
+}
+
+async function triggerAbsenceAlertAfterMark({ seat, shift, dateKey, endDateKey = '', note = '' }) {
+  if (!store.state.user?.isLeaderOrAdmin || !seat?.id || !seat?.name) return;
+
+  const myHouse = getCurrentUserHouse();
+  const targetHouse =
+    myHouse === 'shahaf' || myHouse === 'snunit' ? myHouse : getSeatHouse(seat) || 'all';
+  const targetEmails = getEffectiveAlertRecipientEmails();
+  const cleanEnd = endDateKey && endDateKey !== dateKey ? endDateKey : '';
+
+  let created = null;
+  try {
+    created = await store.createAbsenceAlert({
+      seatId: seat.id,
+      childName: seat.name,
+      targetHouse,
+      targetEmails,
+      shift,
+      dateKey,
+      endDateKey: cleanEnd,
+      note,
+    });
+  } catch (err) {
+    console.warn('Could not broadcast absence alert:', err);
+  }
+
+  const msg = formatAbsenceAlertMessage(
+    created || { childName: seat.name, shift, dateKey, endDateKey: cleanEnd, note },
+    getTodayIsraelKey()
+  );
+  lastAbsenceWaMessage = msg;
+
+  if (els.absenceWaBar && els.absenceWaBarTitle && els.absenceWaBarMsg) {
+    const names = targetEmails.map((em) => resolvePersonDisplayName({ email: em }));
+    els.absenceWaBarTitle.textContent =
+      names.length > 0
+        ? `🔔 התראה נשלחה אוטומטית אל: ${names.join(', ')}`
+        : 'סומן ״לא מגיע״ (לא נבחרו מקבלי התראה בהגדרות החשבון)';
+    els.absenceWaBarMsg.textContent = msg;
+    els.absenceWaBar.classList.remove('hidden');
   }
 }
 
@@ -1495,6 +1768,8 @@ function bindEvents() {
   $('pending-signout-btn').addEventListener('click', () => store.signOut());
 
   els.demoRoleToggle.addEventListener('click', () => {
+    lastAbsenceWaMessage = '';
+    els.absenceWaBar?.classList.add('hidden');
     store.toggleDemoRole();
     const u = store.state.user;
     showToast(
@@ -1675,6 +1950,14 @@ function bindEvents() {
       const seat = store.state.seats[ui.activeChildSeatId];
       try {
         await store.setSeatAttendance(ui.dateKey, ui.shift, ui.activeChildSeatId, nextState, note);
+        if (nextState === 'absent') {
+          await triggerAbsenceAlertAfterMark({
+            seat,
+            shift: ui.shift,
+            dateKey: ui.dateKey,
+            note,
+          });
+        }
         showToast(`${seat?.name || ''}: ${statusLabelHe(nextState)}`);
         closeChildSheet();
       } catch (err) {
@@ -1741,6 +2024,13 @@ function bindEvents() {
     els.rangeApplyBtn.disabled = true;
     try {
       await store.setSeatAbsenceRange(ui.activeChildSeatId, targetDates, shifts, note);
+      await triggerAbsenceAlertAfterMark({
+        seat,
+        shift: shifts.length === 2 ? 'both' : ui.shift,
+        dateKey: start,
+        endDateKey: end !== start ? end : '',
+        note,
+      });
       const shiftDesc = shifts.length === 2 ? 'בוקר וצהריים' : BUS_SHIFTS[ui.shift].label;
       showToast(`${seat?.name || ''}: סומן לא מגיע ל-${targetDates.length} ימים (${shiftDesc})`);
       closeChildSheet();
@@ -1755,6 +2045,16 @@ function bindEvents() {
   $('close-child-sheet').addEventListener('click', closeChildSheet);
   els.childSheetBackdrop.addEventListener('click', (e) => {
     if (e.target === els.childSheetBackdrop) closeChildSheet();
+  });
+
+  // Absence WhatsApp backup bar
+  els.absenceWaSendBtn?.addEventListener('click', () => {
+    if (lastAbsenceWaMessage) {
+      shareWhatsAppText(lastAbsenceWaMessage);
+    }
+  });
+  els.absenceWaCloseBtn?.addEventListener('click', () => {
+    els.absenceWaBar?.classList.add('hidden');
   });
 
   // Missing Kids quick bar & sheet
@@ -2022,6 +2322,9 @@ function bindEvents() {
         ? `הרשאה: מוביל/ה (מקומות, חוגים, היעדרויות וסידור מלא) • מרכזון: ${myHouseLabel}`
         : `הרשאה: מדריך/ה (סימון הגעה ושיבוץ עצמי) • מרכזון: ${myHouseLabel}`;
     renderEmailNotifToggles();
+    if (user?.isLeaderOrAdmin) {
+      renderAlertRecipientsPicker();
+    }
     els.signoutBtn.classList.toggle('hidden', mode !== 'firebase');
     els.userModalBackdrop.classList.remove('hidden');
   });

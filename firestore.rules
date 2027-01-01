@@ -6,16 +6,18 @@ rules_version = '2';
 // - /schedules/{weekId}: ID matches YYYY-MM-DD -> { weekId?: == weekId, cells: map (15 fixed shift keys, each {people: list<=10 of {name<=100, email<=320}, cancelled: bool, updatedAt: number, updatedBy<=320, updatedByEmail==userEmail()}), updatedAt: number }
 // - /staff/{emailId}: { email: == emailId, name?: <=100, house?: ''|'snunit'|'shahaf'|'both', role?: 'staff'|'leader', approved: bool, addedAt?: number, addedBy?: <=320 }
 // - /accessRequests/{emailId}: { email: == emailId, name?: <=100, photoURL?: '' | https:// <=2048, requestedAt: number }
-// - /userPrefs/{emailId}: { email: == emailId, emailNotifications: bool, pushNotifications?: bool, fcmTokens?: list<=5 of string(10..512), updatedAt: number }
+// - /userPrefs/{emailId}: { email: == emailId, emailNotifications: bool, pushNotifications?: bool, fcmTokens?: list<=5 of string(10..512), alertRecipients?: list<=15 of email, alertRecipientsCustom?: bool, updatedAt: number }
+// - /absenceAlerts/{alertId}: { seatId: in allSeatIds(), childName<=100, targetHouse: 'snunit'|'shahaf'|'all', targetEmails: list<=15 of email, shift: 'morning'|'afternoon'|'both', dateKey: YYYY-MM-DD, endDateKey: ''|YYYY-MM-DD, note<=300, createdBy<=100, createdByEmail==userEmail(), createdAt: number }
 // - /reminderLogs/{logId}: server-only (Admin SDK) idempotency logs
 //
 // Access Matrix:
-// - /config/busLayout: read -> isAuthorized(); create, update -> isLeaderOrAdmin(); delete -> isAdmin()
+// - /config/busLayout: read -> isAuthorized(); create, delete -> isAdmin(); update -> isLeaderOrAdmin()
 // - /attendance/{docId}: read, create, update -> isAuthorized() (marking state=='absent' or clearing day -> isLeaderOrAdmin()); delete -> isAdmin()
 // - /schedules/{weekId}: read, create, update -> isAuthorized() (other staff edits & shift cancel -> isLeaderOrAdmin(), regular staff -> self-only); delete -> isAdmin()
 // - /staff/{emailId}: get -> isAuthorized() || self; list -> isAuthorized(); create, delete -> isAdmin(); update -> isAdmin() || (isApprovedStaff() && self && name-only)
 // - /accessRequests/{emailId}: get, delete -> isAdmin() || self; list -> isAdmin(); create, update -> self
 // - /userPrefs/{emailId}: get -> isAdmin() || (isAuthorized() && self); list -> isAdmin(); create, update, delete -> isAuthorized() && self
+// - /absenceAlerts/{alertId}: read -> isAuthorized(); create -> isLeaderOrAdmin(); update -> deny; delete -> isAdmin()
 // - /reminderLogs/{logId}: deny all client access
 
 service cloud.firestore {
@@ -58,7 +60,10 @@ service cloud.firestore {
     }
 
     function isValidEmailStr(val) {
-      return val is string && val.size() >= 3 && val.size() <= 320;
+      return val is string
+        && val.size() >= 3
+        && val.size() <= 320
+        && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
     }
 
     function allSeatIds() {
@@ -178,49 +183,11 @@ service cloud.firestore {
       return k.hasAll(reqKeys) && k.hasOnly(optKeys);
     }
 
-    function isSeatMapMinimal(seat, reqKeys, optKeys) {
-      return seat is map
-        && checkSeatKeysBound(seat.keys(), reqKeys, optKeys)
-        && seat.name is string && seat.name.size() <= 100;
-    }
-
-    function checkAllSeatMapsMinimal(seats) {
-      let reqKeys = ['id', 'row', 'col', 'name', 'type', 'clubDays'];
-      let optKeys = ['id', 'row', 'col', 'name', 'type', 'clubDays', 'house'];
-      return isSeatMapMinimal(seats['r2-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r2-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r2-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r2-rw'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r3-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r3-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r3-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r3-rw'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r4-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r4-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r4-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r4-rw'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r5-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r5-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r5-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r5-rw'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r6-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r6-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r6-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r6-rw'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r7-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r7-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r7-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r7-rw'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r8-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r8-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r8-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r8-rw'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r9-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r9-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r10-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r10-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r10-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r10-rw'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r11-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r11-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r11-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r11-rw'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r12-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r12-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r12-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r12-rw'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r13-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r13-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r13-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r13-rw'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r14-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r14-la'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r14-mid'], reqKeys, optKeys) && isSeatMapMinimal(seats['r14-ra'], reqKeys, optKeys)
-        && isSeatMapMinimal(seats['r14-rw'], reqKeys, optKeys);
-    }
-
-    // Initial seed validates all 51 seat shapes & name bounds well under Firestore's 1,000-expression limit; admin-only
+    // Admin-only initial creation enforces identical full seat validation as updates (<=2 seats per write, ~350/1000 expressions)
     function isValidBusLayoutCreate(data) {
-      let ids = allSeatIds();
-      return isValidBusLayoutBaseWithIds(data, ids)
-        && data.seats.keys().hasAll(ids)
-        && checkAllSeatMapsMinimal(data.seats);
+      return isValidBusLayoutBase(data)
+        && data.seats.size() <= 2
+        && checkAllSeatDefsInSet(data.seats, data.seats.keys());
     }
 
     function checkBusLayoutDiff(newSeats, oldSeats) {
@@ -512,9 +479,36 @@ service cloud.firestore {
         || (tokens[idx] is string && tokens[idx].size() >= 10 && tokens[idx].size() <= 512);
     }
 
+    function isValidEmailListItem(listVal, idx) {
+      return listVal.size() <= idx || isValidEmailStr(listVal[idx]);
+    }
+
+    function isValidEmailList15(listVal) {
+      return listVal is list
+        && listVal.size() <= 15
+        && isValidEmailListItem(listVal, 0)
+        && isValidEmailListItem(listVal, 1)
+        && isValidEmailListItem(listVal, 2)
+        && isValidEmailListItem(listVal, 3)
+        && isValidEmailListItem(listVal, 4)
+        && isValidEmailListItem(listVal, 5)
+        && isValidEmailListItem(listVal, 6)
+        && isValidEmailListItem(listVal, 7)
+        && isValidEmailListItem(listVal, 8)
+        && isValidEmailListItem(listVal, 9)
+        && isValidEmailListItem(listVal, 10)
+        && isValidEmailListItem(listVal, 11)
+        && isValidEmailListItem(listVal, 12)
+        && isValidEmailListItem(listVal, 13)
+        && isValidEmailListItem(listVal, 14);
+    }
+
     function isValidUserPrefs(data, emailId) {
       return data.keys().hasAll(['email', 'emailNotifications', 'updatedAt'])
-        && data.keys().hasOnly(['email', 'emailNotifications', 'pushNotifications', 'fcmTokens', 'updatedAt'])
+        && data.keys().hasOnly([
+          'email', 'emailNotifications', 'pushNotifications', 'fcmTokens',
+          'alertRecipients', 'alertRecipientsCustom', 'updatedAt'
+        ])
         && isValidEmailStr(data.email)
         && data.email.lower() == emailId
         && data.emailNotifications is bool
@@ -527,13 +521,38 @@ service cloud.firestore {
             && isValidFcmToken(data.fcmTokens, 2)
             && isValidFcmToken(data.fcmTokens, 3)
             && isValidFcmToken(data.fcmTokens, 4)))
+        && (!('alertRecipients' in data) || isValidEmailList15(data.alertRecipients))
+        && (!('alertRecipientsCustom' in data) || data.alertRecipientsCustom is bool)
         && data.updatedAt is number;
     }
 
-    // Seating chart & weekly clubs schedule: approved team can read, admin & leaders can edit
+    function isValidAbsenceAlert(data) {
+      return data.keys().hasAll([
+          'seatId', 'childName', 'targetHouse', 'targetEmails', 'shift',
+          'dateKey', 'endDateKey', 'note', 'createdBy', 'createdByEmail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'seatId', 'childName', 'targetHouse', 'targetEmails', 'shift',
+          'dateKey', 'endDateKey', 'note', 'createdBy', 'createdByEmail', 'createdAt'
+        ])
+        && data.seatId is string && data.seatId in allSeatIds()
+        && data.childName is string && data.childName.size() >= 1 && data.childName.size() <= 100
+        && data.targetHouse in ['snunit', 'shahaf', 'all']
+        && isValidEmailList15(data.targetEmails)
+        && data.shift in ['morning', 'afternoon', 'both']
+        && data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.endDateKey is string && (data.endDateKey == '' || data.endDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && data.note is string && data.note.size() <= 300
+        && data.createdBy is string && data.createdBy.size() <= 100
+        && isValidEmailStr(data.createdByEmail)
+        && data.createdByEmail.lower() == userEmail()
+        && data.createdAt is number;
+    }
+
+    // Seating chart & weekly clubs schedule: approved team can read, admin seeds, admin & leaders edit
     match /config/busLayout {
       allow read: if isAuthorized();
-      allow create: if isLeaderOrAdmin() && isValidBusLayoutCreate(request.resource.data);
+      allow create: if isAdmin() && isValidBusLayoutCreate(request.resource.data);
       allow update: if isLeaderOrAdmin() && isValidBusLayoutUpdate(request.resource.data, resource.data);
       allow delete: if isAdmin();
     }
@@ -581,6 +600,14 @@ service cloud.firestore {
         && userEmail() == emailId
         && isValidUserPrefs(request.resource.data, emailId);
       allow delete: if isAuthorized() && userEmail() == emailId;
+    }
+
+    // Real-time house-targeted absence alerts created by Admin or Leaders
+    match /absenceAlerts/{alertId} {
+      allow read: if isAuthorized();
+      allow create: if isLeaderOrAdmin() && isValidAbsenceAlert(request.resource.data);
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     // Server-only email reminder idempotency logs (Admin SDK bypasses rules)

@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=12" />
 </head>
 <body>
   <!-- ================= AUTH / GATE SCREENS ================= -->
@@ -196,6 +196,21 @@
         <strong id="bus-escorts-names"></strong>
         <span class="escorts-strip-link">לסידור ◂</span>
       </button>
+
+      <!-- Live House-Targeted Absence Alerts (for receiving staff) -->
+      <div id="absence-alerts-stack" class="absence-alerts-stack hidden" aria-live="polite"></div>
+
+      <!-- Quick WhatsApp Backup Strip right after marking a child absent -->
+      <div id="absence-wa-bar" class="absence-wa-bar hidden" role="status">
+        <div class="absence-wa-bar-body">
+          <strong id="absence-wa-bar-title">התראה נשלחה לצוות</strong>
+          <p id="absence-wa-bar-msg"></p>
+        </div>
+        <div class="absence-wa-bar-actions">
+          <button id="absence-wa-send-btn" type="button" class="btn-whatsapp-sm">💬 שלח גם בוואטסאפ</button>
+          <button id="absence-wa-close-btn" type="button" class="close-btn-sm" aria-label="סגור">✕</button>
+        </div>
+      </div>
 
       <!-- Missing Kids Quick List & WhatsApp Bar (only unmarked kids!) -->
       <button id="missing-bar-btn" type="button" class="missing-bar hidden">
@@ -598,6 +613,14 @@
         </div>
       </div>
 
+      <div id="account-alert-recipients-box" class="account-notif-box leader-or-admin-only hidden">
+        <div class="alert-recipients-head">
+          <strong>📣 התראה אוטומטית בסימון ״לא מגיע״</strong>
+          <span id="alert-recipients-summary">בחר פעם אחת מי מהצוות יקבל ממך התראה אוטומטית</span>
+        </div>
+        <div id="alert-recipients-chips" class="team-pick-chips"></div>
+      </div>
+
       <div class="account-actions">
         <button id="account-missing-btn" type="button" class="btn-whatsapp full-width">💬 מי עדיין לא סומן? (שליחה לוואטסאפ)</button>
         <button id="reset-day-btn" type="button" class="btn-secondary full-width leader-or-admin-only hidden">נקה סימוני היום (שמור חוגים אוטומטיים)</button>
@@ -702,6 +725,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=11"></script>
+  <script type="module" src="./app.js?v=12"></script>
 </body>
 </html>

@@ -11,6 +11,7 @@ const LOCAL_KEYS = {
   attendance: 'bus_app_attendance_v1',
   schedules: 'bus_app_schedules_v1',
   userPrefs: 'bus_app_user_prefs_v1',
+  alerts: 'bus_app_alerts_v1',
   staff: 'bus_app_staff_v1',
   requests: 'bus_app_requests_v1',
   demoRole: 'bus_app_demo_role_v1',
@@ -55,10 +56,12 @@ export class BusStore {
       mode: this.mode,
       hasPendingSync: false,
       authStatus: 'loading', // 'loading' | 'signed_out' | 'pending_approval' | 'authorized'
-      user: null, // { email, displayName, photoURL, isAdmin }
+      user: null, // { email, displayName, photoURL, isAdmin, isLeader, isLeaderOrAdmin }
       emailNotifications: true, // per-user email opt-in/opt-out (default true)
       pushNotifications: false, // per-user in-app phone Push opt-in/opt-out
       fcmTokens: [],
+      alertRecipients: [], // Leader/Admin saved list of emails to notify automatically on absence
+      alertRecipientsCustom: false,
       seats: createDefaultSeats(),
       currentDateKey: '',
       currentShift: 'afternoon',
@@ -66,8 +69,9 @@ export class BusStore {
       busWeekId: '',
       attendanceByKey: {}, // { [attendanceKey]: { [seatId]: { state, note, updatedBy, updatedByEmail, updatedAt } } }
       schedulesByWeek: {}, // { [weekId]: { [cellKey]: { people: [{name, email}], cancelled: bool } } }
+      absenceAlerts: [], // [{ id, seatId, childName, targetHouse, targetEmails, shift, dateKey, endDateKey, note, createdBy, createdByEmail, createdAt }]
       schedulePermissionError: false,
-      approvedStaff: [], // [{ email, name, house, approved, addedAt }]
+      approvedStaff: [], // [{ email, name, house, role, approved, addedAt }]
       accessRequests: [], // [{ email, name, photoURL, requestedAt }]
       authError: '',
     };
@@ -102,6 +106,7 @@ export class BusStore {
     this.state.seats = savedSeats || createDefaultSeats();
     this.state.attendanceByKey = this.readLocal(LOCAL_KEYS.attendance) || {};
     this.state.schedulesByWeek = this.readLocal(LOCAL_KEYS.schedules) || {};
+    this.state.absenceAlerts = this.readLocal(LOCAL_KEYS.alerts) || [];
     this.state.approvedStaff = this.readLocal(LOCAL_KEYS.staff) || [
       { email: 'gil@gmail.com', name: 'גיל', house: 'shahaf', role: 'staff', approved: true, addedAt: Date.now() },
       { email: 'sahar@gmail.com', name: 'סהר', house: 'snunit', role: 'leader', approved: true, addedAt: Date.now() },
@@ -156,6 +161,8 @@ export class BusStore {
     this.state.emailNotifications = myPref ? myPref.emailNotifications !== false : true;
     this.state.pushNotifications = myPref ? Boolean(myPref.pushNotifications) : false;
     this.state.fcmTokens = Array.isArray(myPref?.fcmTokens) ? myPref.fcmTokens : [];
+    this.state.alertRecipients = Array.isArray(myPref?.alertRecipients) ? myPref.alertRecipients : [];
+    this.state.alertRecipientsCustom = Boolean(myPref?.alertRecipientsCustom);
     this.emit();
   }
 
@@ -361,11 +368,7 @@ export class BusStore {
       try {
         const existing = await fsMod.getDoc(layoutRef);
         if (!existing.exists()) {
-          await fsMod.setDoc(layoutRef, {
-            seats: createDefaultSeats(),
-            updatedAt: Date.now(),
-            updatedBy: this.state.user.email,
-          });
+          await this.seedBusLayoutInBatches(layoutRef, createDefaultSeats());
         }
       } catch (err) {
         console.error('Could not seed default bus layout:', err);
@@ -398,6 +401,8 @@ export class BusStore {
           this.state.emailNotifications = data ? data.emailNotifications !== false : true;
           this.state.pushNotifications = data ? Boolean(data.pushNotifications) : false;
           this.state.fcmTokens = Array.isArray(data?.fcmTokens) ? data.fcmTokens : [];
+          this.state.alertRecipients = Array.isArray(data?.alertRecipients) ? data.alertRecipients : [];
+          this.state.alertRecipientsCustom = Boolean(data?.alertRecipientsCustom);
           this.emit();
         },
         () => {}
@@ -445,6 +450,28 @@ export class BusStore {
       });
       this.unsubscribers.push(unsubReq);
     }
+
+    // 6. Real-time house-targeted absence alerts listener
+    const alertsQuery = fsMod.query(
+      fsMod.collection(db, 'absenceAlerts'),
+      fsMod.orderBy('createdAt', 'desc'),
+      fsMod.limit(15)
+    );
+    const unsubAlerts = fsMod.onSnapshot(
+      alertsQuery,
+      (snap) => {
+        const alerts = [];
+        snap.forEach((docSnap) => {
+          alerts.push({ id: docSnap.id, ...docSnap.data() });
+        });
+        this.state.absenceAlerts = alerts;
+        this.emit();
+      },
+      (err) => {
+        console.warn('Absence alerts listener warning:', err?.code || err);
+      }
+    );
+    this.unsubscribers.push(unsubAlerts);
   }
 
   subscribeAttendance(dateKey, shift = 'afternoon') {
@@ -643,6 +670,17 @@ export class BusStore {
     const clean = normalizeEmail(email);
     if (!clean) return;
 
+    const rawRecipients =
+      patch.alertRecipients !== undefined ? patch.alertRecipients : this.state.alertRecipients || [];
+    const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const cleanRecipients = Array.from(
+      new Set(
+        (Array.isArray(rawRecipients) ? rawRecipients : [])
+          .map((e) => normalizeEmail(e))
+          .filter((e) => e.length >= 3 && e.length <= 320 && emailRe.test(e) && e !== clean)
+      )
+    ).slice(0, 15);
+
     const payload = {
       email: clean,
       emailNotifications:
@@ -656,12 +694,19 @@ export class BusStore {
       fcmTokens: Array.isArray(patch.fcmTokens)
         ? patch.fcmTokens.slice(-5)
         : (this.state.fcmTokens || []).slice(-5),
+      alertRecipients: cleanRecipients,
+      alertRecipientsCustom:
+        patch.alertRecipientsCustom !== undefined
+          ? Boolean(patch.alertRecipientsCustom)
+          : Boolean(this.state.alertRecipientsCustom),
       updatedAt: Date.now(),
     };
 
     this.state.emailNotifications = payload.emailNotifications;
     this.state.pushNotifications = payload.pushNotifications;
     this.state.fcmTokens = payload.fcmTokens;
+    this.state.alertRecipients = payload.alertRecipients;
+    this.state.alertRecipientsCustom = payload.alertRecipientsCustom;
     this.emit();
 
     if (this.mode === 'firebase' && this.fb) {
@@ -672,6 +717,15 @@ export class BusStore {
       allPrefs[clean] = payload;
       this.writeLocal(LOCAL_KEYS.userPrefs, allPrefs);
     }
+  }
+
+  async setAlertRecipients(emails) {
+    const email = normalizeEmail(this.state.user?.email);
+    if (!email || !this.state.user?.isLeaderOrAdmin) return;
+    await this.saveUserPrefsDoc(email, {
+      alertRecipients: Array.isArray(emails) ? emails : [],
+      alertRecipientsCustom: true,
+    });
   }
 
   async setEmailNotifications(enabled) {
@@ -754,24 +808,75 @@ export class BusStore {
     return cleanDates.length;
   }
 
-  async saveSeats(nextSeats) {
-    if (!this.state.user?.isLeaderOrAdmin) {
-      throw new Error('רק מנהל או מוביל יכולים לערוך מקומות ישיבה');
-    }
+  async createAbsenceAlert({
+    seatId,
+    childName,
+    targetHouse,
+    targetEmails = [],
+    shift,
+    dateKey,
+    endDateKey = '',
+    note = '',
+  }) {
+    if (!this.state.user?.isLeaderOrAdmin) return null;
+    const cleanHouse = ['snunit', 'shahaf', 'all'].includes(targetHouse) ? targetHouse : 'all';
+    const cleanShift = ['morning', 'afternoon', 'both'].includes(shift) ? shift : 'afternoon';
+    const myEmail = normalizeEmail(this.state.user?.email || '');
+    const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const cleanTargets = Array.from(
+      new Set(
+        (Array.isArray(targetEmails) ? targetEmails : [])
+          .map((e) => normalizeEmail(e))
+          .filter((e) => e.length >= 3 && e.length <= 320 && emailRe.test(e) && e !== myEmail)
+      )
+    ).slice(0, 15);
 
-    this.state.seats = nextSeats;
-    this.emit();
+    const payload = {
+      seatId: String(seatId || ''),
+      childName: String(childName || '').trim().slice(0, 100),
+      targetHouse: cleanHouse,
+      targetEmails: cleanTargets,
+      shift: cleanShift,
+      dateKey: String(dateKey || ''),
+      endDateKey: String(endDateKey || ''),
+      note: String(note || '').trim().slice(0, 300),
+      createdBy: String(this.state.user?.displayName || 'מנהל').trim().slice(0, 100),
+      createdByEmail: myEmail,
+      createdAt: Date.now(),
+    };
+    if (!payload.seatId || !payload.childName || !payload.dateKey) return null;
 
     if (this.mode === 'firebase' && this.fb) {
       const { db, fsMod } = this.fb;
-      const layoutRef = fsMod.doc(db, 'config', 'busLayout');
-      await fsMod.setDoc(layoutRef, {
-        seats: nextSeats,
+      const docRef = await fsMod.addDoc(fsMod.collection(db, 'absenceAlerts'), payload);
+      return { id: docRef.id, ...payload };
+    } else {
+      const alertObj = { id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, ...payload };
+      this.state.absenceAlerts = [alertObj, ...(this.state.absenceAlerts || [])].slice(0, 15);
+      this.writeLocal(LOCAL_KEYS.alerts, this.state.absenceAlerts);
+      this.emit();
+      return alertObj;
+    }
+  }
+
+  async seedBusLayoutInBatches(layoutRef, seatsMap) {
+    if (!this.state.user?.isAdmin || this.mode !== 'firebase' || !this.fb) return;
+    const { fsMod } = this.fb;
+    await fsMod.setDoc(layoutRef, {
+      seats: {},
+      updatedAt: Date.now(),
+      updatedBy: this.state.user.email,
+    });
+    const entries = Object.entries(seatsMap || {});
+    for (let i = 0; i < entries.length; i += 2) {
+      const updatePayload = {
         updatedAt: Date.now(),
         updatedBy: this.state.user.email,
-      });
-    } else {
-      this.writeLocal(LOCAL_KEYS.seats, nextSeats);
+      };
+      for (const [id, seatObj] of entries.slice(i, i + 2)) {
+        updatePayload[`seats.${id}`] = this.buildCleanSeat(id, seatObj, {});
+      }
+      await fsMod.updateDoc(layoutRef, updatePayload);
     }
   }
 
@@ -816,12 +921,8 @@ export class BusStore {
       try {
         await fsMod.updateDoc(layoutRef, updatePayload);
       } catch (err) {
-        if (err?.code === 'not-found') {
-          await fsMod.setDoc(layoutRef, {
-            seats: nextSeats,
-            updatedAt: Date.now(),
-            updatedBy: this.state.user.email,
-          });
+        if (err?.code === 'not-found' && this.state.user?.isAdmin) {
+          await this.seedBusLayoutInBatches(layoutRef, nextSeats);
         } else {
           throw err;
         }

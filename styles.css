@@ -2678,6 +2678,154 @@ button, input, select {
   flex-wrap: wrap;
 }
 
+/* ================= LIVE HOUSE ABSENCE ALERTS ================= */
+.absence-alerts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.absence-alert-card {
+  background: #fef2f2;
+  border: 1.5px solid #fca5a5;
+  border-radius: 13px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.absence-alert-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.absence-alert-badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  margin-bottom: 4px;
+}
+
+.absence-alert-text {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #7f1d1d;
+  line-height: 1.35;
+  margin: 0;
+}
+
+.absence-alert-meta {
+  font-size: 0.73rem;
+  color: #991b1b;
+  margin-top: 3px;
+}
+
+.btn-alert-dismiss {
+  border: none;
+  background: #dc2626;
+  color: #ffffff;
+  border-radius: 9px;
+  padding: 6px 11px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.absence-wa-bar {
+  background: #ecfdf5;
+  border: 1.5px solid #6ee7b7;
+  border-radius: 13px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--shadow-sm);
+}
+
+.absence-wa-bar-body strong {
+  display: block;
+  font-size: 0.8rem;
+  color: #065f46;
+}
+
+.absence-wa-bar-body p {
+  margin: 2px 0 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #064e3b;
+  line-height: 1.35;
+}
+
+.absence-wa-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-whatsapp-sm {
+  flex: 1;
+  border: none;
+  background: #16a34a;
+  color: #ffffff;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.close-btn-sm {
+  border: 1px solid #a7f3d0;
+  background: #ffffff;
+  color: #065f46;
+  border-radius: 9px;
+  width: 34px;
+  height: 34px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.alert-recipients-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 10px;
+}
+
+.alert-recipients-head strong {
+  font-size: 0.86rem;
+  color: var(--text);
+}
+
+.alert-recipients-head span {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.chip-house-tag {
+  font-size: 0.72em;
+  opacity: 0.82;
+  margin-inline-start: 3px;
+}
+
+.app-shell.fit-mode .absence-alerts-stack,
+.app-shell.fit-mode .absence-wa-bar {
+  display: none !important;
+}
+
 @media (max-width: 375px) {
   .bus-chassis {
     padding: 10px 5px 12px;

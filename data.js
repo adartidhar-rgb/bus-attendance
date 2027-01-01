@@ -186,4 +186,77 @@ export const ESCORT_ROWS = [
   { id: 'magen', label: 'הסעה למגן', timeHint: '' },
 ];
 
+function parseDateKeyLocal(dateKey) {
+  const [y, m, d] = String(dateKey || '').split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+function formatShortDate(dateKey) {
+  const parts = String(dateKey || '').split('-');
+  if (parts.length !== 3) return String(dateKey || '');
+  return `${parts[2]}/${parts[1]}`;
+}
+
+/**
+ * Formats an absence alert message matching the user's exact Hebrew phrasing:
+ * - Today: "[ילד] לא מגיע בהסעת [צהריים/בוקר] היום (יום X DD/MM)"
+ * - Other date: "[ילד] לא מגיע בהסעת [צהריים/בוקר] בתאריך DD/MM ביום X"
+ * - Multi-day range: "[ילד] לא מגיע בהסעות בוקר וצהריים מתאריך DD/MM (יום X) עד תאריך DD/MM (יום Y)"
+ */
+export function formatAbsenceAlertMessage(alert, todayKey) {
+  const childName = String(alert?.childName || '').trim() || 'ילד';
+  const shiftPhrase =
+    alert?.shift === 'both'
+      ? 'בהסעות בוקר וצהריים'
+      : alert?.shift === 'morning'
+        ? 'בהסעת בוקר'
+        : 'בהסעת צהריים';
+
+  const startKey = alert?.dateKey || todayKey || '';
+  const endKey = alert?.endDateKey || '';
+  const startDay = DAY_NAMES_HE[parseDateKeyLocal(startKey).getDay()] || '';
+  const startShort = formatShortDate(startKey);
+
+  let text = '';
+  if (endKey && endKey !== startKey) {
+    const endDay = DAY_NAMES_HE[parseDateKeyLocal(endKey).getDay()] || '';
+    const endShort = formatShortDate(endKey);
+    text = `${childName} לא מגיע ${shiftPhrase} מתאריך ${startShort} (יום ${startDay}) עד תאריך ${endShort} (יום ${endDay})`;
+  } else if (startKey === todayKey) {
+    text = `${childName} לא מגיע ${shiftPhrase} היום (יום ${startDay} ${startShort})`;
+  } else {
+    text = `${childName} לא מגיע ${shiftPhrase} בתאריך ${startShort} ביום ${startDay}`;
+  }
+
+  const note = String(alert?.note || '').trim();
+  if (note && !note.startsWith('נעדר (')) {
+    text += ` (${note})`;
+  }
+  return text;
+}
+
+/**
+ * Determines whether a logged-in team member should receive a given absence alert.
+ * - Sender does NOT receive their own alert.
+ * - When the leader/admin has an explicit targetEmails list, ONLY those exact emails receive it.
+ * - Otherwise falls back to targetHouse ('shahaf' -> Shahaf only, 'snunit' -> Snunit only).
+ */
+export function shouldReceiveAbsenceAlert(alert, viewerEmail, viewerHouse) {
+  if (!alert || !alert.childName) return false;
+  const sender = String(alert.createdByEmail || '').trim().toLowerCase();
+  const viewer = String(viewerEmail || '').trim().toLowerCase();
+  if (!viewer || (sender && sender === viewer)) return false;
+
+  if (Array.isArray(alert.targetEmails)) {
+    const cleanTargets = alert.targetEmails.map((e) => String(e || '').trim().toLowerCase());
+    return cleanTargets.includes(viewer);
+  }
+
+  const target = alert.targetHouse || 'all';
+  if (target === 'all') return true;
+  if (viewerHouse === 'both') return true;
+  return viewerHouse === target;
+}
+
+
 

@@ -6,7 +6,9 @@ import {
   DEFAULT_BUS_ROWS,
   ESCORT_ROWS,
   createDefaultSeats,
+  formatAbsenceAlertMessage,
   getSeatHouse,
+  shouldReceiveAbsenceAlert,
 } from '../data.js';
 import { getAttendanceKey, isAdminEmail, normalizeEmail } from '../store.js';
 import {
@@ -259,13 +261,81 @@ test('firestore.rules enforces email_verified, Leader role, self-only staff rena
   assert.ok(rules.includes("data.house in ['', 'snunit', 'shahaf', 'both']"));
   assert.ok(rules.includes('pushNotifications'));
   assert.ok(rules.includes('fcmTokens'));
-  assert.ok(/match \/config\/busLayout[\s\S]*allow create: if isLeaderOrAdmin\(\)/.test(rules));
+  assert.ok(rules.includes('alertRecipients'));
+  assert.ok(rules.includes('alertRecipientsCustom'));
+  assert.ok(rules.includes('isValidAbsenceAlert'));
+  assert.ok(rules.includes('isValidEmailList15'));
+  assert.ok(/match \/config\/busLayout[\s\S]*allow create: if isAdmin\(\)/.test(rules));
   assert.ok(/match \/config\/busLayout[\s\S]*allow update: if isLeaderOrAdmin\(\)/.test(rules));
   assert.ok(/match \/staff\/\{emailId\}[\s\S]*allow create: if isAdmin\(\)/.test(rules));
   assert.ok(/match \/staff\/\{emailId\}[\s\S]*isValidSelfStaffNameUpdate/.test(rules));
   assert.ok(/match \/schedules\/\{weekId\}[\s\S]*allow create: if isAuthorized\(\)/.test(rules));
   assert.ok(/match \/userPrefs\/\{emailId\}[\s\S]*allow delete: if isAuthorized\(\) && userEmail\(\) == emailId;/.test(rules));
+  assert.ok(/match \/absenceAlerts\/\{alertId\}[\s\S]*allow create: if isLeaderOrAdmin\(\)/.test(rules));
+  assert.ok(/match \/absenceAlerts\/\{alertId\}[\s\S]*allow update: if false;/.test(rules));
   assert.ok(/match \/reminderLogs\/\{logId\}[\s\S]*allow read, write: if false;/.test(rules));
+});
+
+test('formatAbsenceAlertMessage formats today, future date, and multi-day range in exact Hebrew', () => {
+  // Today (Sunday 2027-01-03) afternoon
+  const todayMsg = formatAbsenceAlertMessage(
+    { childName: 'אביגיל', shift: 'afternoon', dateKey: '2027-01-03', note: '' },
+    '2027-01-03'
+  );
+  assert.equal(todayMsg, 'אביגיל לא מגיע בהסעת צהריים היום (יום ראשון 03/01)');
+
+  // Future date (Tuesday 2027-01-05) morning with parent note
+  const futureMsg = formatAbsenceAlertMessage(
+    { childName: 'אדם', shift: 'morning', dateKey: '2027-01-05', note: 'חולה' },
+    '2027-01-03'
+  );
+  assert.equal(futureMsg, 'אדם לא מגיע בהסעת בוקר בתאריך 05/01 ביום שלישי (חולה)');
+
+  // Multi-day range (Sun 03/01 -> Tue 05/01) both shifts
+  const rangeMsg = formatAbsenceAlertMessage(
+    {
+      childName: 'הילה',
+      shift: 'both',
+      dateKey: '2027-01-03',
+      endDateKey: '2027-01-05',
+      note: 'נעדר (03/01–05/01)',
+    },
+    '2027-01-03'
+  );
+  assert.equal(
+    rangeMsg,
+    'הילה לא מגיע בהסעות בוקר וצהריים מתאריך 03/01 (יום ראשון) עד תאריך 05/01 (יום שלישי)'
+  );
+});
+
+test('shouldReceiveAbsenceAlert respects exact targetEmails list and excludes sender & unselected staff', () => {
+  const targetedAlert = {
+    childName: 'אביגיל',
+    targetHouse: 'shahaf',
+    targetEmails: ['gil@gmail.com'],
+    createdByEmail: 'adartidhar@gmail.com',
+  };
+  // Selected recipient receives alert
+  assert.equal(shouldReceiveAbsenceAlert(targetedAlert, 'gil@gmail.com', 'shahaf'), true);
+  // Sender NEVER receives own alert
+  assert.equal(shouldReceiveAbsenceAlert(targetedAlert, 'adartidhar@gmail.com', 'shahaf'), false);
+  // Unselected colleague (even in same house or 'both') does NOT receive alert
+  assert.equal(shouldReceiveAbsenceAlert(targetedAlert, 'shaked@gmail.com', 'shahaf'), false);
+  assert.equal(shouldReceiveAbsenceAlert(targetedAlert, 'sahar@gmail.com', 'snunit'), false);
+
+  // Empty targetEmails list sends to nobody
+  const mutedAlert = { ...targetedAlert, targetEmails: [] };
+  assert.equal(shouldReceiveAbsenceAlert(mutedAlert, 'gil@gmail.com', 'shahaf'), false);
+
+  // Legacy fallback without targetEmails uses targetHouse
+  const houseOnlyAlert = {
+    childName: 'אביגיל',
+    targetHouse: 'snunit',
+    createdByEmail: 'sahar@gmail.com',
+  };
+  assert.equal(shouldReceiveAbsenceAlert(houseOnlyAlert, 'noa@gmail.com', 'snunit'), true);
+  assert.equal(shouldReceiveAbsenceAlert(houseOnlyAlert, 'gil@gmail.com', 'shahaf'), false);
+  assert.equal(shouldReceiveAbsenceAlert(houseOnlyAlert, 'shaked@gmail.com', 'both'), true);
 });
 
 test('firebase-config.js points to live project nirim-bus-7e96a with live Web Push VAPID key', () => {
