@@ -1,12 +1,12 @@
-const CACHE_NAME = 'bus-attendance-v3';
+const CACHE_NAME = 'bus-attendance-v4';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css',
+  './styles.css?v=4',
   './data.js',
   './firebase-config.js',
   './store.js',
-  './app.js',
+  './app.js?v=4',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -37,7 +37,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-cache' })
       .then((response) => {
         if (response && response.status === 200) {
           const copy = response.clone();

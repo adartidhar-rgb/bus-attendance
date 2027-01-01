@@ -1803,6 +1803,35 @@ button, input, select {
   height: 18px;
 }
 
+@media (max-width: 390px) {
+  .app-header {
+    padding: 8px 10px;
+  }
+  .brand {
+    gap: 7px;
+  }
+  .brand-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .app-title {
+    font-size: 0.96rem;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .icon-btn, .avatar-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .fit-toggle-btn {
+    height: 34px;
+    padding: 0 7px;
+    font-size: 0.72rem;
+    gap: 3px;
+  }
+}
+
 @media (max-width: 375px) {
   .bus-chassis {
     padding: 10px 5px 12px;
