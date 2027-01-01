@@ -1,0 +1,51 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // Only the bus manager can edit seats, clubs, and approve staff emails
+    function isAdmin() {
+      return isSignedIn() && userEmail() == 'adartidhar@gmail.com';
+    }
+
+    // Approved team members added by the manager
+    function isApprovedStaff() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/staff/$(userEmail()))
+        && get(/databases/$(database)/documents/staff/$(userEmail())).data.approved == true;
+    }
+
+    function isAuthorized() {
+      return isAdmin() || isApprovedStaff();
+    }
+
+    // Seating chart & weekly clubs schedule: everyone approved can read, ONLY admin can edit
+    match /config/busLayout {
+      allow read: if isAuthorized();
+      allow write: if isAdmin();
+    }
+
+    // Daily attendance & parent absence updates: all approved team members + admin can read/write
+    match /attendance/{dateId} {
+      allow read, write: if isAuthorized();
+    }
+
+    // Approved staff allowlist: users can check their own status; ONLY admin can manage
+    match /staff/{emailId} {
+      allow read: if isAdmin() || (isSignedIn() && userEmail() == emailId);
+      allow write: if isAdmin();
+    }
+
+    // Pending login requests from staff waiting for admin approval
+    match /accessRequests/{emailId} {
+      allow create, update: if isSignedIn() && userEmail() == emailId;
+      allow read, delete: if isAdmin() || (isSignedIn() && userEmail() == emailId);
+    }
+  }
+}

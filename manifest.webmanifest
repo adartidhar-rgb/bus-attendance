@@ -1,0 +1,27 @@
+{
+  "name": "נוכחות הסעה — מפת אוטובוס",
+  "short_name": "הסעה",
+  "description": "מעקב נוכחות יומי בזמן אמת בהסעת הילדים עם מפת אוטובוס וחוגים אוטומטיים",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "dir": "rtl",
+  "lang": "he",
+  "background_color": "#f4f6f9",
+  "theme_color": "#14233e",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
