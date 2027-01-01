@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
 </head>
 <body>
   <!-- ================= AUTH / GATE SCREENS ================= -->
@@ -197,6 +197,12 @@
         <span class="escorts-strip-link">לסידור ◂</span>
       </button>
 
+      <!-- Missing Kids Quick List & WhatsApp Bar (only unmarked kids!) -->
+      <button id="missing-bar-btn" type="button" class="missing-bar hidden">
+        <span id="missing-bar-text">טרם סומנו 0 ילדים — פתח רשימה ושלח בוואטסאפ</span>
+        <span class="missing-bar-cta">רשימה / וואטסאפ ◂</span>
+      </button>
+
       <!-- Top-Down Bus Frame -->
       <div class="bus-wrapper">
         <div class="bus-chassis">
@@ -238,6 +244,8 @@
         <span class="legend-item"><span class="lg-box lg-arrived">✓</span> הגיע</span>
         <span id="legend-club-item" class="legend-item"><span class="lg-box lg-club">✕</span> חוג (אוטומטי)</span>
         <span class="legend-item"><span class="lg-box lg-absent">✕</span> לא מגיע</span>
+        <span class="legend-item"><span class="lg-house-dot house-snunit"></span> סנונית (א׳–ג׳)</span>
+        <span class="legend-item"><span class="lg-house-dot house-shahaf"></span> שחף (ד׳–ו׳)</span>
       </div>
     </main>
 
@@ -267,7 +275,7 @@
       <div class="section-header">
         <div>
           <h2>סידור מלווים שבועי</h2>
-          <p class="section-sub">הקש על משמרת כדי לשבץ את עצמך או מלווים נוספים (ניתן לשבץ כמה מלווים יחד בכל משמרת).</p>
+          <p class="section-sub">הקש על משמרת כדי לשבץ את עצמך (ניתן לשבץ כמה מלווים יחד בכל משמרת).</p>
         </div>
       </div>
 
@@ -294,16 +302,31 @@
       <!-- Day-by-Day Schedule Board (Sun-Thu x 3 shifts) -->
       <div id="schedule-board" class="schedule-board"></div>
 
-      <!-- Personal Email Notifications Opt-In / Opt-Out Toggle -->
+      <!-- Personal Notifications Settings (In-App Push + Email independent toggles) -->
       <div class="panel-card notif-pref-card">
-        <div class="notif-pref-row">
-          <div class="notif-pref-text">
-            <strong>התראות במייל עבורי</strong>
-            <span id="sched-notif-desc">פעיל — תקבל תזכורת ב-19:00 לפני הסעת בוקר ובחמישי ב-16:00</span>
+        <h3 class="panel-title">התראות אישיות עבורי</h3>
+        <div class="notif-pref-stack">
+          <div class="notif-pref-row">
+            <div class="notif-pref-text">
+              <strong>🔔 התראות באפליקציה (Push בטלפון)</strong>
+              <span id="sched-push-desc">כבוי — הדלק כדי לקבל תזכורת ישירות לטלפון</span>
+            </div>
+            <button id="sched-push-toggle" type="button" class="toggle-switch" role="switch" aria-checked="false" aria-label="הפעל או כבה התראות באפליקציה">
+              <span class="toggle-knob"></span>
+            </button>
           </div>
-          <button id="sched-notif-toggle" type="button" class="toggle-switch on" role="switch" aria-checked="true" aria-label="הפעל או כבה התראות במייל">
-            <span class="toggle-knob"></span>
-          </button>
+
+          <div class="notif-divider"></div>
+
+          <div class="notif-pref-row">
+            <div class="notif-pref-text">
+              <strong>📧 התראות במייל</strong>
+              <span id="sched-notif-desc">פעיל — תקבל תזכורת ב-19:00 לפני הסעת בוקר ובחמישי ב-16:00</span>
+            </div>
+            <button id="sched-notif-toggle" type="button" class="toggle-switch on" role="switch" aria-checked="true" aria-label="הפעל או כבה התראות במייל">
+              <span class="toggle-knob"></span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -338,6 +361,11 @@
         <form id="add-staff-form" class="staff-form">
           <input id="staff-email-input" type="email" dir="ltr" placeholder="name@gmail.com" required />
           <input id="staff-name-input" type="text" placeholder="שם (למשל: גיל)" />
+          <select id="staff-house-select" aria-label="בית ילדים (מרכזון)">
+            <option value="shahaf">שחף (ד׳–ו׳)</option>
+            <option value="snunit">סנונית (א׳–ג׳)</option>
+            <option value="both">שניהם / כללי</option>
+          </select>
           <button type="submit" class="btn-primary">אשר כניסה</button>
         </form>
       </div>
@@ -438,6 +466,31 @@
         <div id="quick-notes-row" class="quick-notes"></div>
       </div>
 
+      <!-- Multi-day Absence Range (e.g. Abroad / Sick) -->
+      <details id="range-details" class="range-details">
+        <summary>
+          <span>✈️ היעדרות למספר ימים (למשל חו״ל)</span>
+          <span>▾</span>
+        </summary>
+        <div class="range-body">
+          <div class="range-dates-grid">
+            <label>
+              מתאריך
+              <input id="range-start-input" type="date" dir="ltr" />
+            </label>
+            <label>
+              עד תאריך
+              <input id="range-end-input" type="date" dir="ltr" />
+            </label>
+          </div>
+          <label class="range-check-label">
+            <input id="range-both-shifts" type="checkbox" checked />
+            <span>סמן כ״לא מגיע״ גם בבוקר וגם בצהריים</span>
+          </label>
+          <button id="range-apply-btn" type="button" class="btn-danger full-width">סמן לא מגיע לכל הימים האלה</button>
+        </div>
+      </details>
+
       <div id="sheet-audit" class="sheet-audit hidden"></div>
 
       <div class="sheet-footer">
@@ -473,6 +526,14 @@
           <input id="edit-seat-name" type="text" placeholder="שם הילד/ה" maxlength="24" />
         </div>
 
+        <div class="field" id="edit-house-field">
+          <label for="edit-seat-house">בית ילדים (מרכזון)</label>
+          <select id="edit-seat-house">
+            <option value="snunit">סנונית (א׳–ג׳)</option>
+            <option value="shahaf">שחף (ד׳–ו׳)</option>
+          </select>
+        </div>
+
         <div class="field" id="edit-clubs-field">
           <label>ימי חוג קבועים (מסומן אוטומטית ✕ חוג):</label>
           <div id="edit-club-days" class="day-toggle-grid"></div>
@@ -501,22 +562,59 @@
       <div id="account-role-pill" class="role-banner"></div>
 
       <div class="account-notif-box">
-        <div class="notif-pref-row">
-          <div class="notif-pref-text">
-            <strong>התראות במייל</strong>
-            <span id="account-notif-desc">פעיל — תזכורות בוקר ויום חמישי</span>
+        <div class="notif-pref-stack">
+          <div class="notif-pref-row">
+            <div class="notif-pref-text">
+              <strong>🔔 התראות באפליקציה (Push)</strong>
+              <span id="account-push-desc">כבוי — הדלק לתזכורות ישירות בטלפון</span>
+            </div>
+            <button id="account-push-toggle" type="button" class="toggle-switch" role="switch" aria-checked="false" aria-label="הפעל או כבה התראות באפליקציה">
+              <span class="toggle-knob"></span>
+            </button>
           </div>
-          <button id="account-notif-toggle" type="button" class="toggle-switch on" role="switch" aria-checked="true" aria-label="הפעל או כבה התראות במייל">
-            <span class="toggle-knob"></span>
-          </button>
+
+          <div class="notif-divider"></div>
+
+          <div class="notif-pref-row">
+            <div class="notif-pref-text">
+              <strong>📧 התראות במייל</strong>
+              <span id="account-notif-desc">פעיל — תזכורות בוקר ויום חמישי</span>
+            </div>
+            <button id="account-notif-toggle" type="button" class="toggle-switch on" role="switch" aria-checked="true" aria-label="הפעל או כבה התראות במייל">
+              <span class="toggle-knob"></span>
+            </button>
+          </div>
         </div>
       </div>
 
       <div class="account-actions">
+        <button id="account-missing-btn" type="button" class="btn-whatsapp full-width">💬 מי עדיין לא סומן? (שליחה לוואטסאפ)</button>
         <button id="reset-day-btn" type="button" class="btn-secondary full-width">נקה סימוני היום (שמור חוגים אוטומטיים)</button>
         <button id="account-setup-btn" type="button" class="btn-secondary full-width">הגדרת Firebase וסנכרון ענן</button>
         <button id="signout-btn" type="button" class="btn-danger full-width hidden">התנתק מחשבון Google</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ================= BOTTOM SHEET: MISSING KIDS (UNMARKED ONLY) ================= -->
+  <div id="missing-sheet-backdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="missing-sheet-title">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <h2 id="missing-sheet-title">ילדים שעדיין לא סומנו</h2>
+          <p id="missing-sheet-meta" class="sheet-meta"></p>
+        </div>
+        <button id="close-missing-sheet" type="button" class="close-btn" aria-label="סגור">✕</button>
+      </div>
+
+      <div id="missing-house-tabs" class="house-filter-tabs" role="tablist" aria-label="סינון לפי בית ילדים"></div>
+
+      <div id="missing-list" class="missing-list"></div>
+
+      <button id="missing-whatsapp-btn" type="button" class="btn-whatsapp full-width">
+        💬 שלח בוואטסאפ את רשימת החסרים
+      </button>
     </div>
   </div>
 
@@ -593,6 +691,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=7"></script>
+  <script type="module" src="./app.js?v=8"></script>
 </body>
 </html>

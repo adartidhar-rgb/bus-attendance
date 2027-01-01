@@ -27,3 +27,10 @@ export function isFirebaseConfigured() {
     !firebaseConfig.projectId.includes('PASTE_YOUR_')
   );
 }
+
+// Optional Web Push VAPID key (Firebase Console -> Project Settings -> Cloud Messaging -> Web Push certificates)
+export const fcmVapidKey = 'PASTE_YOUR_VAPID_KEY';
+
+export function isPushConfigured() {
+  return Boolean(fcmVapidKey) && !fcmVapidKey.includes('PASTE_YOUR_');
+}

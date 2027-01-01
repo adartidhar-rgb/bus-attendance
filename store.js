@@ -1,5 +1,10 @@
-import { ADMIN_EMAIL, createDefaultSeats } from './data.js';
-import { firebaseConfig, isFirebaseConfigured } from './firebase-config.js';
+import { ADMIN_EMAIL, createDefaultSeats, getSeatHouse } from './data.js';
+import {
+  fcmVapidKey,
+  firebaseConfig,
+  isFirebaseConfigured,
+  isPushConfigured,
+} from './firebase-config.js';
 
 const LOCAL_KEYS = {
   seats: 'bus_app_seats_v1',
@@ -48,9 +53,12 @@ export class BusStore {
     this.state = {
       ready: false,
       mode: this.mode,
+      hasPendingSync: false,
       authStatus: 'loading', // 'loading' | 'signed_out' | 'pending_approval' | 'authorized'
       user: null, // { email, displayName, photoURL, isAdmin }
-      emailNotifications: true, // per-user opt-in/opt-out (default true)
+      emailNotifications: true, // per-user email opt-in/opt-out (default true)
+      pushNotifications: false, // per-user in-app phone Push opt-in/opt-out
+      fcmTokens: [],
       seats: createDefaultSeats(),
       currentDateKey: '',
       currentShift: 'afternoon',
@@ -59,7 +67,7 @@ export class BusStore {
       attendanceByKey: {}, // { [attendanceKey]: { [seatId]: { state, note, updatedBy, updatedByEmail, updatedAt } } }
       schedulesByWeek: {}, // { [weekId]: { [cellKey]: { people: [{name, email}], cancelled: bool } } }
       schedulePermissionError: false,
-      approvedStaff: [], // [{ email, name, approved, addedAt }]
+      approvedStaff: [], // [{ email, name, house, approved, addedAt }]
       accessRequests: [], // [{ email, name, photoURL, requestedAt }]
       authError: '',
     };
@@ -95,9 +103,9 @@ export class BusStore {
     this.state.attendanceByKey = this.readLocal(LOCAL_KEYS.attendance) || {};
     this.state.schedulesByWeek = this.readLocal(LOCAL_KEYS.schedules) || {};
     this.state.approvedStaff = this.readLocal(LOCAL_KEYS.staff) || [
-      { email: 'gil@gmail.com', name: 'גיל', approved: true, addedAt: Date.now() },
-      { email: 'sahar@gmail.com', name: 'סהר', approved: true, addedAt: Date.now() },
-      { email: 'shaked@gmail.com', name: 'שקד', approved: true, addedAt: Date.now() },
+      { email: 'gil@gmail.com', name: 'גיל', house: 'shahaf', approved: true, addedAt: Date.now() },
+      { email: 'sahar@gmail.com', name: 'סהר', house: 'snunit', approved: true, addedAt: Date.now() },
+      { email: 'shaked@gmail.com', name: 'שקד', house: 'both', approved: true, addedAt: Date.now() },
     ];
     this.state.accessRequests = this.readLocal(LOCAL_KEYS.requests) || [];
 
@@ -127,6 +135,8 @@ export class BusStore {
     const allPrefs = this.readLocal(LOCAL_KEYS.userPrefs) || {};
     const myPref = allPrefs[normalizeEmail(this.state.user.email)];
     this.state.emailNotifications = myPref ? myPref.emailNotifications !== false : true;
+    this.state.pushNotifications = myPref ? Boolean(myPref.pushNotifications) : false;
+    this.state.fcmTokens = Array.isArray(myPref?.fcmTokens) ? myPref.fcmTokens : [];
     this.emit();
   }
 
@@ -347,16 +357,17 @@ export class BusStore {
     this.subscribeScheduleWeek(this.state.currentScheduleWeekId);
     this.subscribeBusWeek(this.state.busWeekId);
 
-    // 3b. Personal email notification opt-in/opt-out preference
+    // 3b. Personal email & phone push notification preferences
     const myEmail = normalizeEmail(this.state.user?.email);
     if (myEmail) {
       const prefsRef = fsMod.doc(db, 'userPrefs', myEmail);
       const unsubPrefs = fsMod.onSnapshot(
         prefsRef,
         (snap) => {
-          this.state.emailNotifications = snap.exists()
-            ? snap.data()?.emailNotifications !== false
-            : true;
+          const data = snap.exists() ? snap.data() : null;
+          this.state.emailNotifications = data ? data.emailNotifications !== false : true;
+          this.state.pushNotifications = data ? Boolean(data.pushNotifications) : false;
+          this.state.fcmTokens = Array.isArray(data?.fcmTokens) ? data.fcmTokens : [];
           this.emit();
         },
         () => {}
@@ -423,10 +434,15 @@ export class BusStore {
 
     const { db, fsMod } = this.fb;
     const attRef = fsMod.doc(db, 'attendance', attKey);
-    this.attendanceUnsub = fsMod.onSnapshot(attRef, (snap) => {
-      this.state.attendanceByKey[attKey] = snap.exists() ? snap.data()?.statuses || {} : {};
-      this.emit();
-    });
+    this.attendanceUnsub = fsMod.onSnapshot(
+      attRef,
+      { includeMetadataChanges: true },
+      (snap) => {
+        this.state.attendanceByKey[attKey] = snap.exists() ? snap.data()?.statuses || {} : {};
+        this.state.hasPendingSync = Boolean(snap.metadata?.hasPendingWrites);
+        this.emit();
+      }
+    );
   }
 
   subscribeScheduleWeek(weekId) {
@@ -587,28 +603,116 @@ export class BusStore {
     }
   }
 
-  async setEmailNotifications(enabled) {
-    const email = normalizeEmail(this.state.user?.email);
-    if (!email) return;
-
-    const val = Boolean(enabled);
-    this.state.emailNotifications = val;
-    this.emit();
+  async saveUserPrefsDoc(email, patch) {
+    const clean = normalizeEmail(email);
+    if (!clean) return;
 
     const payload = {
-      email,
-      emailNotifications: val,
+      email: clean,
+      emailNotifications:
+        patch.emailNotifications !== undefined
+          ? Boolean(patch.emailNotifications)
+          : this.state.emailNotifications !== false,
+      pushNotifications:
+        patch.pushNotifications !== undefined
+          ? Boolean(patch.pushNotifications)
+          : Boolean(this.state.pushNotifications),
+      fcmTokens: Array.isArray(patch.fcmTokens)
+        ? patch.fcmTokens.slice(-5)
+        : (this.state.fcmTokens || []).slice(-5),
       updatedAt: Date.now(),
     };
 
+    this.state.emailNotifications = payload.emailNotifications;
+    this.state.pushNotifications = payload.pushNotifications;
+    this.state.fcmTokens = payload.fcmTokens;
+    this.emit();
+
     if (this.mode === 'firebase' && this.fb) {
       const { db, fsMod } = this.fb;
-      await fsMod.setDoc(fsMod.doc(db, 'userPrefs', email), payload);
+      await fsMod.setDoc(fsMod.doc(db, 'userPrefs', clean), payload);
     } else {
       const allPrefs = this.readLocal(LOCAL_KEYS.userPrefs) || {};
-      allPrefs[email] = payload;
+      allPrefs[clean] = payload;
       this.writeLocal(LOCAL_KEYS.userPrefs, allPrefs);
     }
+  }
+
+  async setEmailNotifications(enabled) {
+    const email = normalizeEmail(this.state.user?.email);
+    if (!email) return;
+    await this.saveUserPrefsDoc(email, { emailNotifications: Boolean(enabled) });
+  }
+
+  async setPushNotifications(enabled) {
+    const email = normalizeEmail(this.state.user?.email);
+    if (!email) return { ok: false, reason: 'no_user' };
+
+    if (!enabled) {
+      await this.saveUserPrefsDoc(email, { pushNotifications: false, fcmTokens: [] });
+      return { ok: true, enabled: false };
+    }
+
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      return { ok: false, reason: 'unsupported' };
+    }
+
+    const permission =
+      Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
+
+    if (permission !== 'granted') {
+      return { ok: false, reason: 'denied' };
+    }
+
+    let nextTokens = [...(this.state.fcmTokens || [])];
+    let tokenRegistered = false;
+
+    if (this.mode === 'firebase' && this.fb && isPushConfigured() && 'serviceWorker' in navigator) {
+      try {
+        const msgMod = await import(
+          'https://www.gstatic.com/firebasejs/11.6.0/firebase-messaging.js'
+        );
+        const supported = await msgMod.isSupported();
+        if (supported) {
+          const messaging = msgMod.getMessaging(this.fb.app);
+          const reg = await navigator.serviceWorker.ready;
+          const token = await msgMod.getToken(messaging, {
+            vapidKey: fcmVapidKey,
+            serviceWorkerRegistration: reg,
+          });
+          if (token && !nextTokens.includes(token)) {
+            nextTokens = [...nextTokens, token].slice(-5);
+          }
+          tokenRegistered = Boolean(token);
+        }
+      } catch (err) {
+        console.warn('FCM token registration warning:', err);
+      }
+    }
+
+    await this.saveUserPrefsDoc(email, {
+      pushNotifications: true,
+      fcmTokens: nextTokens,
+    });
+    return {
+      ok: true,
+      enabled: true,
+      tokenRegistered,
+      needsVapidKey: this.mode === 'firebase' && !isPushConfigured(),
+    };
+  }
+
+  async setSeatAbsenceRange(seatId, dateKeys, shifts, note = '') {
+    const cleanDates = (dateKeys || []).slice(0, 30);
+    const cleanShifts = shifts?.length ? shifts : ['morning', 'afternoon'];
+    for (const dateKey of cleanDates) {
+      for (const shift of cleanShifts) {
+        await this.setSeatAttendance(dateKey, shift, seatId, 'absent', note || 'נעדר (טווח תאריכים)');
+      }
+    }
+    return cleanDates.length;
   }
 
   async saveSeats(nextSeats) {
@@ -655,26 +759,30 @@ export class BusStore {
         ...a,
         name: b.name,
         type: b.type,
+        house: b.type === 'child' ? getSeatHouse(b) : '',
         clubDays: [...(b.clubDays || [])],
       },
       [seatIdB]: {
         ...b,
         name: a.name,
         type: a.type,
+        house: a.type === 'child' ? getSeatHouse(a) : '',
         clubDays: [...(a.clubDays || [])],
       },
     };
     await this.saveSeats(nextSeats);
   }
 
-  async approveStaff(email, name = '') {
+  async approveStaff(email, name = '', house = 'both') {
     if (!this.state.user?.isAdmin) return;
     const clean = normalizeEmail(email);
     if (!clean || isAdminEmail(clean)) return;
 
+    const validHouse = ['snunit', 'shahaf', 'both'].includes(house) ? house : 'both';
     const entry = {
       email: clean,
       name: (name || '').trim() || clean.split('@')[0],
+      house: validHouse,
       approved: true,
       addedAt: Date.now(),
       addedBy: this.state.user.email,
@@ -705,9 +813,11 @@ export class BusStore {
     if (!clean || !trimmed) return;
 
     const existing = this.state.approvedStaff.find((s) => normalizeEmail(s.email) === clean);
+    const defaultHouse = isAdminEmail(clean) ? 'shahaf' : 'both';
     const entry = {
       email: clean,
       name: trimmed,
+      house: ['snunit', 'shahaf', 'both'].includes(existing?.house) ? existing.house : defaultHouse,
       approved: true,
       addedAt: existing?.addedAt || Date.now(),
       addedBy: existing?.addedBy || this.state.user.email,
@@ -716,6 +826,38 @@ export class BusStore {
     if (isAdminEmail(clean) && this.state.user) {
       this.state.user = { ...this.state.user, displayName: trimmed };
     }
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      await fsMod.setDoc(fsMod.doc(db, 'staff', clean), entry);
+    } else {
+      this.state.approvedStaff = [
+        ...this.state.approvedStaff.filter((s) => normalizeEmail(s.email) !== clean),
+        entry,
+      ];
+      this.writeLocal(LOCAL_KEYS.staff, this.state.approvedStaff);
+      this.emit();
+    }
+  }
+
+  async updateStaffHouse(email, nextHouse) {
+    if (!this.state.user?.isAdmin) return;
+    const clean = normalizeEmail(email);
+    const validHouse = ['snunit', 'shahaf', 'both'].includes(nextHouse) ? nextHouse : 'both';
+    if (!clean) return;
+
+    const existing = this.state.approvedStaff.find((s) => normalizeEmail(s.email) === clean);
+    const fallbackName = isAdminEmail(clean)
+      ? this.state.user?.displayName || 'אדר'
+      : clean.split('@')[0];
+    const entry = {
+      email: clean,
+      name: existing?.name || fallbackName,
+      house: validHouse,
+      approved: true,
+      addedAt: existing?.addedAt || Date.now(),
+      addedBy: existing?.addedBy || this.state.user.email,
+    };
 
     if (this.mode === 'firebase' && this.fb) {
       const { db, fsMod } = this.fb;

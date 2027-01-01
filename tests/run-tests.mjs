@@ -6,11 +6,13 @@ import {
   DEFAULT_BUS_ROWS,
   ESCORT_ROWS,
   createDefaultSeats,
+  getSeatHouse,
 } from '../data.js';
 import { getAttendanceKey, isAdminEmail, normalizeEmail } from '../store.js';
 import {
   buildMorningCalendarUrl,
   buildMorningIcs,
+  collectPushTokensForRecipients,
   filterActiveRecipients,
   getWeekSundayKey,
   groupTomorrowRecipients,
@@ -63,6 +65,29 @@ test('Every non-aisle/non-door slot in DEFAULT_BUS_ROWS exists in createDefaultS
   }
 });
 
+test('Snunit (א׳–ג׳) and Shahaf (ד׳–ו׳) split matches exact admin seating boundaries (24 Snunit + 23 Shahaf = 47)', () => {
+  const seats = createDefaultSeats();
+  const children = Object.values(seats).filter((s) => s.type === 'child');
+  const snunit = children.filter((s) => getSeatHouse(s) === 'snunit');
+  const shahaf = children.filter((s) => getSeatHouse(s) === 'shahaf');
+  assert.equal(snunit.length, 24);
+  assert.equal(shahaf.length, 23);
+
+  // Boundary verification: הילה/תמרה start Shahaf on left; יואל/אביתר start Shahaf on right
+  assert.equal(getSeatHouse(seats['r7-lw']), 'snunit'); // יואב ש
+  assert.equal(getSeatHouse(seats['r7-la']), 'snunit'); // איתי
+  assert.equal(getSeatHouse(seats['r8-lw']), 'shahaf'); // הילה
+  assert.equal(getSeatHouse(seats['r8-la']), 'shahaf'); // תמרה
+  assert.equal(getSeatHouse(seats['r8-ra']), 'snunit'); // מרק
+  assert.equal(getSeatHouse(seats['r8-rw']), 'snunit'); // עומר
+  assert.equal(getSeatHouse(seats['r10-ra']), 'shahaf'); // יואל
+  assert.equal(getSeatHouse(seats['r10-rw']), 'shahaf'); // אביתר
+
+  // Backwards compatibility: legacy Firestore seat without house field inherits default house
+  assert.equal(getSeatHouse({ id: 'r8-lw', type: 'child', name: 'הילה' }), 'shahaf');
+  assert.equal(getSeatHouse({ id: 'r8-ra', type: 'child', name: 'מרק' }), 'snunit');
+});
+
 test('Weekly clubs schedule counts match whiteboard photo exactly (Sun=7, Mon=6, Tue=0, Wed=7, Thu=5)', () => {
   const seats = Object.values(createDefaultSeats()).filter((s) => s.type === 'child');
   const counts = [0, 1, 2, 3, 4].map(
@@ -103,7 +128,7 @@ test('getWeekSundayKey maps every Sun–Sat date to its week Sunday', () => {
   assert.equal(shiftDateKey('2027-01-03', 7), '2027-01-10');
 });
 
-/* 4. Email Reminder Scheduling & Grouping */
+/* 4. Email & Push Reminder Scheduling & Grouping */
 test('resolveScheduledAction fires Thursday 16:00-17:00 and Sat-Wed 19:00-20:00, skips Fri & other hours', () => {
   assert.equal(resolveScheduledAction(4, 16), 'thursday'); // Thu 16:00
   assert.equal(resolveScheduledAction(4, 17), 'thursday'); // Thu 17:00 (jitter window)
@@ -196,11 +221,39 @@ test('Opted-out users receive zero emails (morning & Thursday) until they turn n
   assert.equal(filterActiveRecipients(team, optedOut).length, 3);
 });
 
+test('Push notifications only target opted-in devices and operate independently from email opt-out', () => {
+  const recipients = [
+    { name: 'גיל', email: 'gil@gmail.com' },
+    { name: 'סהר', email: 'sahar@gmail.com' },
+    { name: 'אדר', email: 'adartidhar@gmail.com' },
+  ];
+  const prefsByEmail = new Map([
+    ['gil@gmail.com', { emailNotifications: false, pushNotifications: true, fcmTokens: ['fcm_token_gil_device_1'] }],
+    ['sahar@gmail.com', { emailNotifications: true, pushNotifications: false, fcmTokens: ['fcm_token_sahar_ignored'] }],
+    ['adartidhar@gmail.com', { emailNotifications: true, pushNotifications: true, fcmTokens: ['fcm_token_adar_1', 'fcm_token_adar_2'] }],
+  ]);
+
+  const targets = collectPushTokensForRecipients(recipients, prefsByEmail);
+  assert.equal(targets.length, 3);
+  assert.deepEqual(
+    targets.map((t) => `${t.email}:${t.token}`),
+    [
+      'gil@gmail.com:fcm_token_gil_device_1',
+      'adartidhar@gmail.com:fcm_token_adar_1',
+      'adartidhar@gmail.com:fcm_token_adar_2',
+    ]
+  );
+});
+
 /* 5. Security Rules & Production Config Sanity */
-test('firestore.rules enforces email_verified, locks busLayout/staff to admin, allows schedules & self userPrefs', () => {
+test('firestore.rules enforces email_verified, house & push schemas, locks busLayout/staff to admin, allows schedules & self userPrefs', () => {
   const rules = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
   assert.ok(rules.includes("userEmail() == 'adartidhar@gmail.com'"));
   assert.ok(rules.includes("get('email_verified', false) == true"));
+  assert.ok(rules.includes("seat.house in ['', 'snunit', 'shahaf']"));
+  assert.ok(rules.includes("data.house in ['', 'snunit', 'shahaf', 'both']"));
+  assert.ok(rules.includes('pushNotifications'));
+  assert.ok(rules.includes('fcmTokens'));
   assert.ok(/match \/config\/busLayout[\s\S]*allow create: if isAdmin\(\)/.test(rules));
   assert.ok(/match \/staff\/\{emailId\}[\s\S]*allow create, update: if isAdmin\(\)/.test(rules));
   assert.ok(/match \/schedules\/\{weekId\}[\s\S]*allow create: if isAuthorized\(\)/.test(rules));
@@ -216,3 +269,4 @@ test('firebase-config.js points to live project nirim-bus-7e96a without placehol
 
 console.log(`\nResults: ${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);
+

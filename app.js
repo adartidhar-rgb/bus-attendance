@@ -5,8 +5,11 @@ import {
   DAY_SHORT_HE,
   DEFAULT_BUS_ROWS,
   ESCORT_ROWS,
+  HOUSES,
   QUICK_ABSENCE_NOTES,
   SCHOOL_DAYS,
+  STAFF_HOUSE_OPTIONS,
+  getSeatHouse,
 } from './data.js';
 import { BusStore, getAttendanceKey, normalizeEmail } from './store.js';
 
@@ -130,6 +133,7 @@ const ui = {
   shift: getDefaultShiftIsrael(), // 'morning' | 'afternoon'
   scheduleWeekId: initialScheduleWeek,
   filter: 'all', // 'all' | 'missing' | 'club' | 'absent'
+  missingHouseFilter: 'all', // 'shahaf' | 'snunit' | 'all'
   search: '',
   fitMode: (() => {
     try {
@@ -186,6 +190,8 @@ const els = {
   weekendNotice: $('weekend-notice'),
   busEscortsStrip: $('bus-escorts-strip'),
   busEscortsNames: $('bus-escorts-names'),
+  missingBarBtn: $('missing-bar-btn'),
+  missingBarText: $('missing-bar-text'),
   legendClubItem: $('legend-club-item'),
 
   busSeatsGrid: $('bus-seats-grid'),
@@ -205,6 +211,8 @@ const els = {
   weekRangeLabel: $('week-range-label'),
   weekRelPill: $('week-rel-pill'),
   scheduleBoard: $('schedule-board'),
+  schedPushToggle: $('sched-push-toggle'),
+  schedPushDesc: $('sched-push-desc'),
   schedNotifToggle: $('sched-notif-toggle'),
   schedNotifDesc: $('sched-notif-desc'),
 
@@ -212,6 +220,7 @@ const els = {
   pendingRequestsList: $('pending-requests-list'),
   approvedStaffList: $('approved-staff-list'),
   pendingCountBadge: $('pending-count-badge'),
+  staffHouseSelect: $('staff-house-select'),
 
   userMenuBtn: $('user-menu-btn'),
 
@@ -222,7 +231,19 @@ const els = {
   sheetAutoClubHint: $('sheet-auto-club-hint'),
   sheetNoteInput: $('sheet-note-input'),
   quickNotesRow: $('quick-notes-row'),
+  rangeDetails: $('range-details'),
+  rangeStartInput: $('range-start-input'),
+  rangeEndInput: $('range-end-input'),
+  rangeBothShifts: $('range-both-shifts'),
+  rangeApplyBtn: $('range-apply-btn'),
   sheetAudit: $('sheet-audit'),
+
+  // Missing Kids Sheet
+  missingSheetBackdrop: $('missing-sheet-backdrop'),
+  missingSheetMeta: $('missing-sheet-meta'),
+  missingHouseTabs: $('missing-house-tabs'),
+  missingList: $('missing-list'),
+  missingWhatsappBtn: $('missing-whatsapp-btn'),
 
   // Seat Edit Sheet
   seatEditBackdrop: $('seat-edit-backdrop'),
@@ -230,6 +251,8 @@ const els = {
   editSeatType: $('edit-seat-type'),
   editNameField: $('edit-name-field'),
   editSeatName: $('edit-seat-name'),
+  editHouseField: $('edit-house-field'),
+  editSeatHouse: $('edit-seat-house'),
   editClubsField: $('edit-clubs-field'),
   editClubDays: $('edit-club-days'),
 
@@ -248,6 +271,8 @@ const els = {
   accountName: $('account-name'),
   accountEmail: $('account-email'),
   accountRolePill: $('account-role-pill'),
+  accountPushToggle: $('account-push-toggle'),
+  accountPushDesc: $('account-push-desc'),
   accountNotifToggle: $('account-notif-toggle'),
   accountNotifDesc: $('account-notif-desc'),
   signoutBtn: $('signout-btn'),
@@ -340,6 +365,33 @@ function getAdminDisplayName() {
   return 'אדר';
 }
 
+function getStaffHouse(email) {
+  const clean = normalizeEmail(email);
+  if (!clean) return 'both';
+  const rec = store.state.approvedStaff.find((s) => normalizeEmail(s.email) === clean);
+  if (rec && ['snunit', 'shahaf', 'both'].includes(rec.house)) {
+    return rec.house;
+  }
+  if (clean === normalizeEmail(ADMIN_EMAIL)) return 'shahaf';
+  return 'both';
+}
+
+function getCurrentUserHouse() {
+  return getStaffHouse(store.state.user?.email);
+}
+
+function getHouseShortLabel(house) {
+  if (house === 'snunit') return 'סנונית';
+  if (house === 'shahaf') return 'שחף';
+  return 'כללי';
+}
+
+function getHouseFullLabel(house) {
+  if (house === 'snunit') return HOUSES.snunit.fullLabel;
+  if (house === 'shahaf') return HOUSES.shahaf.fullLabel;
+  return 'שניהם / כללי';
+}
+
 function resolvePersonDisplayName(person) {
   const email = normalizeEmail(person?.email);
   if (email) {
@@ -390,7 +442,11 @@ function render() {
   const isLocal = mode === 'local';
   els.demoBanner.classList.toggle('hidden', !isLocal);
   els.syncDot.classList.toggle('local', isLocal);
-  els.syncLabel.textContent = isLocal ? 'מצב הדגמה מקומי' : 'מסונכרן בזמן אמת';
+  els.syncLabel.textContent = isLocal
+    ? 'מצב הדגמה מקומי'
+    : store.state.hasPendingSync
+      ? 'מסנכרן עם הצוות...'
+      : 'מסונכרן בזמן אמת';
   if (isLocal) {
     els.demoRoleToggle.textContent = isAdmin ? 'תצוגה: מנהל' : 'תצוגה: מדריך';
   }
@@ -442,24 +498,44 @@ function render() {
   if (ui.activeChildSeatId && !els.childSheetBackdrop.classList.contains('hidden')) {
     populateChildSheet(ui.activeChildSeatId);
   }
+  if (!els.missingSheetBackdrop.classList.contains('hidden')) {
+    renderMissingSheet();
+  }
 }
 
 function renderEmailNotifToggles() {
-  const on = store.state.emailNotifications !== false;
+  const emailOn = store.state.emailNotifications !== false;
   for (const btn of [els.schedNotifToggle, els.accountNotifToggle]) {
     if (!btn) continue;
-    btn.classList.toggle('on', on);
-    btn.setAttribute('aria-checked', String(on));
+    btn.classList.toggle('on', emailOn);
+    btn.setAttribute('aria-checked', String(emailOn));
   }
   if (els.schedNotifDesc) {
-    els.schedNotifDesc.textContent = on
+    els.schedNotifDesc.textContent = emailOn
       ? 'פעיל — תקבל תזכורת ב-19:00 לפני הסעת בוקר ובחמישי ב-16:00'
       : 'כבוי — לא יישלחו אליך התראות במייל עד שתדליק שוב';
   }
   if (els.accountNotifDesc) {
-    els.accountNotifDesc.textContent = on
+    els.accountNotifDesc.textContent = emailOn
       ? 'פעיל — תזכורות בוקר (19:00) ויום חמישי (16:00)'
       : 'כבוי — לא יישלחו אליך מיילים עד שתדליק שוב';
+  }
+
+  const pushOn = Boolean(store.state.pushNotifications);
+  for (const btn of [els.schedPushToggle, els.accountPushToggle]) {
+    if (!btn) continue;
+    btn.classList.toggle('on', pushOn);
+    btn.setAttribute('aria-checked', String(pushOn));
+  }
+  if (els.schedPushDesc) {
+    els.schedPushDesc.textContent = pushOn
+      ? 'פעיל — תקבל התראת Push לטלפון ב-19:00 לפני הסעת בוקר ובחמישי ב-16:00'
+      : 'כבוי — הדלק כדי לקבל תזכורת ישירות לטלפון מהאפליקציה';
+  }
+  if (els.accountPushDesc) {
+    els.accountPushDesc.textContent = pushOn
+      ? 'פעיל — התראות ישירות לטלפון מהאפליקציה'
+      : 'כבוי — הדלק לתזכורות ישירות בטלפון';
   }
 }
 
@@ -580,6 +656,10 @@ function renderBusGrid() {
         }
       } else {
         const eff = getEffectiveStatus(seat, ui.dateKey, ui.shift);
+        const seatHouse = getSeatHouse(seat);
+        if (seatHouse) {
+          card.dataset.house = seatHouse;
+        }
         if (eff.state === 'arrived') {
           arrived++;
           expected++;
@@ -660,9 +740,188 @@ function renderBusGrid() {
   els.statClub.textContent = ui.shift === 'morning' ? '—' : String(club);
   els.statAbsent.textContent = String(absent);
 
+  // Missing kids quick bar (only unmarked children, tailored to the guide's house!)
+  if (missing > 0 && !ui.editMode) {
+    const myHouse = getCurrentUserHouse();
+    if (myHouse === 'shahaf' || myHouse === 'snunit') {
+      const myMissing = getMissingKidsForActiveShift(myHouse).length;
+      const otherHouse = myHouse === 'shahaf' ? 'snunit' : 'shahaf';
+      const otherMissing = getMissingKidsForActiveShift(otherHouse).length;
+      const myLabel = getHouseShortLabel(myHouse);
+      const otherLabel = getHouseShortLabel(otherHouse);
+      if (myMissing > 0) {
+        els.missingBarText.textContent =
+          myMissing === 1
+            ? `ילד אחד מ${myLabel} טרם סומן`
+            : `${myMissing} ילדים מ${myLabel} טרם סומנו`;
+      } else {
+        els.missingBarText.textContent = `כל ילדי ${myLabel} סומנו ✓ (${otherMissing} טרם סומנו ב${otherLabel})`;
+      }
+    } else {
+      els.missingBarText.textContent =
+        missing === 1 ? 'ילד אחד עדיין לא סומן' : `${missing} ילדים עדיין לא סומנו`;
+    }
+    els.missingBarBtn.classList.remove('hidden');
+  } else {
+    els.missingBarBtn.classList.add('hidden');
+  }
+
   document.querySelectorAll('.stat-chip').forEach((chip) => {
     chip.classList.toggle('active', chip.dataset.filter === ui.filter);
   });
+}
+
+function getMissingKidsForActiveShift(houseFilter = 'all') {
+  return Object.values(store.state.seats)
+    .filter((s) => s.type === 'child' && s.name)
+    .filter((s) => getEffectiveStatus(s, ui.dateKey, ui.shift).state === 'pending')
+    .filter((s) => {
+      if (houseFilter === 'snunit' || houseFilter === 'shahaf') {
+        return getSeatHouse(s) === houseFilter;
+      }
+      return true;
+    })
+    .sort((a, b) => a.row - b.row || a.name.localeCompare(b.name, 'he'));
+}
+
+function openMissingSheet() {
+  const myHouse = getCurrentUserHouse();
+  ui.missingHouseFilter = myHouse === 'shahaf' || myHouse === 'snunit' ? myHouse : 'all';
+  renderMissingSheet();
+  els.missingSheetBackdrop.classList.remove('hidden');
+}
+
+function closeMissingSheet() {
+  els.missingSheetBackdrop.classList.add('hidden');
+}
+
+function renderMissingSheet() {
+  const allMissing = getMissingKidsForActiveShift('all');
+  const shahafMissing = allMissing.filter((s) => getSeatHouse(s) === 'shahaf');
+  const snunitMissing = allMissing.filter((s) => getSeatHouse(s) === 'snunit');
+
+  const activeHouse = ui.missingHouseFilter;
+  const shownKids =
+    activeHouse === 'shahaf'
+      ? shahafMissing
+      : activeHouse === 'snunit'
+        ? snunitMissing
+        : allMissing;
+
+  const weekday = getWeekday(ui.dateKey);
+  const shiftLabel = BUS_SHIFTS[ui.shift].fullLabel;
+  const houseTag =
+    activeHouse === 'shahaf'
+      ? 'שחף (ד׳–ו׳)'
+      : activeHouse === 'snunit'
+        ? 'סנונית (א׳–ג׳)'
+        : 'כל האוטובוס';
+  els.missingSheetMeta.textContent = `${shiftLabel} • ${houseTag} • יום ${DAY_NAMES_HE[weekday]} ${formatDateShort(ui.dateKey)} • ${shownKids.length} טרם סומנו`;
+
+  // House filter tabs (defaults to guide's own house, 1-tap switch if helping another house)
+  const tabs = [
+    { id: 'shahaf', label: `שחף (${shahafMissing.length})` },
+    { id: 'snunit', label: `סנונית (${snunitMissing.length})` },
+    { id: 'all', label: `כולם (${allMissing.length})` },
+  ];
+  els.missingHouseTabs.innerHTML = '';
+  for (const t of tabs) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `house-tab-btn${activeHouse === t.id ? ' active' : ''}`;
+    btn.dataset.house = t.id;
+    btn.textContent = t.label;
+    btn.addEventListener('click', () => {
+      ui.missingHouseFilter = t.id;
+      renderMissingSheet();
+    });
+    els.missingHouseTabs.appendChild(btn);
+  }
+
+  // Contextual WhatsApp button label (zero phone numbers stored)
+  if (activeHouse === 'shahaf') {
+    els.missingWhatsappBtn.textContent = '💬 שלח חסרי שחף בוואטסאפ (למוביל שחף)';
+  } else if (activeHouse === 'snunit') {
+    els.missingWhatsappBtn.textContent = '💬 שלח חסרי סנונית בוואטסאפ (למובילת סנונית)';
+  } else {
+    els.missingWhatsappBtn.textContent = '💬 שלח בוואטסאפ את רשימת כל החסרים';
+  }
+
+  els.missingList.innerHTML = '';
+  if (shownKids.length === 0) {
+    const doneMsg =
+      activeHouse === 'shahaf'
+        ? 'כל ילדי שחף הצפויים כבר סומנו! ✓'
+        : activeHouse === 'snunit'
+          ? 'כל ילדי סנונית הצפויים כבר סומנו! ✓'
+          : 'כל הילדים הצפויים כבר סומנו! ✓';
+    els.missingList.innerHTML = `<div class="empty-state">${doneMsg}</div>`;
+    els.missingWhatsappBtn.disabled = true;
+    return;
+  }
+
+  els.missingWhatsappBtn.disabled = false;
+  for (const seat of shownKids) {
+    const seatHouse = getSeatHouse(seat);
+    const houseBadge = seatHouse
+      ? `<span class="house-pill house-${seatHouse}">${getHouseShortLabel(seatHouse)}</span>`
+      : '';
+    const row = document.createElement('div');
+    row.className = 'missing-row';
+    row.innerHTML = `
+      <div class="missing-row-info">
+        <strong>${escapeHtml(seat.name)} ${houseBadge}</strong>
+        <span>שורה ${seat.row} • ${COL_LABELS[seat.col] || ''}</span>
+      </div>
+      <button type="button" class="btn-approve">✓ עלה</button>
+    `;
+    row.querySelector('.btn-approve').addEventListener('click', async () => {
+      await store.setSeatAttendance(ui.dateKey, ui.shift, seat.id, 'arrived', '');
+      showToast(`${seat.name} סומן שהגיע ✓`);
+    });
+    els.missingList.appendChild(row);
+  }
+}
+
+function sendMissingKidsWhatsApp() {
+  const activeHouse = ui.missingHouseFilter;
+  const missingKids = getMissingKidsForActiveShift(activeHouse);
+  const weekday = getWeekday(ui.dateKey);
+  const shiftLabel = BUS_SHIFTS[ui.shift].fullLabel;
+  if (missingKids.length === 0) {
+    showToast('כל הילדים כבר סומנו ✓');
+    return;
+  }
+
+  const lines = [];
+  if (activeHouse === 'shahaf' || activeHouse === 'snunit') {
+    const hLabel = getHouseFullLabel(activeHouse);
+    lines.push(
+      `חסרים כרגע מ${hLabel} ב${shiftLabel} (יום ${DAY_NAMES_HE[weekday]} ${formatDateShort(ui.dateKey)}):`
+    );
+    for (const s of missingKids) {
+      lines.push(`• ${s.name} (שורה ${s.row})`);
+    }
+  } else {
+    lines.push(
+      `חסרים כרגע ב${shiftLabel} (יום ${DAY_NAMES_HE[weekday]} ${formatDateShort(ui.dateKey)}):`
+    );
+    const shahafKids = missingKids.filter((s) => getSeatHouse(s) === 'shahaf');
+    const snunitKids = missingKids.filter((s) => getSeatHouse(s) === 'snunit');
+    const otherKids = missingKids.filter((s) => !getSeatHouse(s));
+    if (shahafKids.length > 0) {
+      lines.push('\n*שחף (ד׳–ו׳):*');
+      for (const s of shahafKids) lines.push(`• ${s.name} (שורה ${s.row})`);
+    }
+    if (snunitKids.length > 0) {
+      lines.push('\n*סנונית (א׳–ג׳):*');
+      for (const s of snunitKids) lines.push(`• ${s.name} (שורה ${s.row})`);
+    }
+    for (const s of otherKids) {
+      lines.push(`• ${s.name} (שורה ${s.row})`);
+    }
+  }
+  shareWhatsAppText(lines.join('\n'));
 }
 
 function statusLabelHe(state) {
@@ -868,8 +1127,8 @@ function openScheduleSheet(weekId, dayIdx, rowId) {
     rowId,
     dateKey,
     people: (existing.people || []).map((p) => ({
-      name: resolvePersonDisplayName(p),
-      email: normalizeEmail(p.email || ''),
+      name: (p?.name || '').trim(),
+      email: normalizeEmail(p?.email || ''),
     })),
     cancelled: Boolean(existing.cancelled),
   };
@@ -974,6 +1233,13 @@ function shareWhatsAppText(text) {
 }
 
 /* ==================== TEAM TAB (ADMIN ONLY) ==================== */
+function buildHouseOptionsHtml(selectedHouse) {
+  return STAFF_HOUSE_OPTIONS.map(
+    (opt) =>
+      `<option value="${opt.id}"${selectedHouse === opt.id ? ' selected' : ''}>${escapeHtml(opt.label)}</option>`
+  ).join('');
+}
+
 function renderTeamTab() {
   const { accessRequests, approvedStaff } = store.state;
   const adminLower = normalizeEmail(ADMIN_EMAIL);
@@ -991,15 +1257,18 @@ function renderTeamTab() {
       </div>
       <div class="pending-approve-bar">
         <input type="text" class="pending-name-input" value="${escapeHtml(req.name || '')}" placeholder="שם בעברית (למשל: גיל)" maxlength="50" />
+        <select class="pending-house-select" aria-label="בית ילדים">${buildHouseOptionsHtml('shahaf')}</select>
         <button type="button" class="btn-approve">אשר</button>
         <button type="button" class="btn-ghost-danger">דחה</button>
       </div>
     `;
     const nameInput = row.querySelector('.pending-name-input');
+    const houseSelect = row.querySelector('.pending-house-select');
     row.querySelector('.btn-approve').addEventListener('click', async () => {
       const chosenName = nameInput.value.trim() || req.name || req.email.split('@')[0];
-      await store.approveStaff(req.email, chosenName);
-      showToast(`הגישה של ${chosenName} אושרה`);
+      const chosenHouse = houseSelect.value || 'both';
+      await store.approveStaff(req.email, chosenName, chosenHouse);
+      showToast(`הגישה של ${chosenName} (${getHouseShortLabel(chosenHouse)}) אושרה`);
     });
     row.querySelector('.btn-ghost-danger').addEventListener('click', async () => {
       await store.rejectAccessRequest(req.email);
@@ -1008,20 +1277,31 @@ function renderTeamTab() {
     els.pendingRequestsList.appendChild(row);
   }
 
-  // Admin pinned row with Hebrew name editor
+  // Admin pinned row with Hebrew name editor + house classifier
   const adminDisplayName = getAdminDisplayName();
+  const adminHouse = getStaffHouse(ADMIN_EMAIL);
   els.approvedStaffList.innerHTML = '';
   const adminRow = document.createElement('div');
   adminRow.className = 'team-row';
   adminRow.innerHTML = `
     <div class="team-row-main">
-      <strong>${escapeHtml(adminDisplayName)} <span class="admin-tag">מנהל</span></strong>
+      <strong>
+        ${escapeHtml(adminDisplayName)}
+        <span class="admin-tag">מנהל</span>
+        <span class="house-pill house-${adminHouse}">${getHouseShortLabel(adminHouse)}</span>
+      </strong>
       <span dir="ltr">${escapeHtml(ADMIN_EMAIL)}</span>
     </div>
     <div class="team-row-actions">
+      <select class="staff-house-select" aria-label="מרכזון למנהל">${buildHouseOptionsHtml(adminHouse)}</select>
       <button type="button" class="btn-ghost-edit">ערוך שם</button>
     </div>
   `;
+  adminRow.querySelector('.staff-house-select').addEventListener('change', async (e) => {
+    const nextHouse = e.target.value;
+    await store.updateStaffHouse(ADMIN_EMAIL, nextHouse);
+    showToast(`המרכזון של ${adminDisplayName} עודכן ל-${getHouseShortLabel(nextHouse)}`);
+  });
   adminRow.querySelector('.btn-ghost-edit').addEventListener('click', async () => {
     const nextName = prompt('הכנס את השם שלך לתצוגה (בעברית):', adminDisplayName);
     if (!nextName || !nextName.trim()) return;
@@ -1033,18 +1313,28 @@ function renderTeamTab() {
   for (const member of approvedStaff) {
     if (normalizeEmail(member.email) === adminLower) continue;
     const currentName = member.name || member.email.split('@')[0];
+    const currentHouse = getStaffHouse(member.email);
     const row = document.createElement('div');
     row.className = 'team-row';
     row.innerHTML = `
       <div class="team-row-main">
-        <strong>${escapeHtml(currentName)}</strong>
+        <strong>
+          ${escapeHtml(currentName)}
+          <span class="house-pill house-${currentHouse}">${getHouseShortLabel(currentHouse)}</span>
+        </strong>
         <span dir="ltr">${escapeHtml(member.email)}</span>
       </div>
       <div class="team-row-actions">
+        <select class="staff-house-select" aria-label="מרכזון עבור ${escapeHtml(currentName)}">${buildHouseOptionsHtml(currentHouse)}</select>
         <button type="button" class="btn-ghost-edit">ערוך שם</button>
         <button type="button" class="btn-ghost-danger">הסר</button>
       </div>
     `;
+    row.querySelector('.staff-house-select').addEventListener('change', async (e) => {
+      const nextHouse = e.target.value;
+      await store.updateStaffHouse(member.email, nextHouse);
+      showToast(`${currentName} שויך ל-${getHouseShortLabel(nextHouse)}`);
+    });
     row.querySelector('.btn-ghost-edit').addEventListener('click', async () => {
       const nextName = prompt(`שנה שם לתצוגה עבור ${member.email}:`, currentName);
       if (!nextName || !nextName.trim()) return;
@@ -1062,6 +1352,10 @@ function renderTeamTab() {
 /* ==================== CHILD STATUS SHEET ==================== */
 function openChildSheet(seatId) {
   ui.activeChildSeatId = seatId;
+  if (els.rangeDetails) els.rangeDetails.open = false;
+  if (els.rangeStartInput) els.rangeStartInput.value = ui.dateKey;
+  if (els.rangeEndInput) els.rangeEndInput.value = shiftDateKey(ui.dateKey, 4);
+  if (els.rangeBothShifts) els.rangeBothShifts.checked = true;
   populateChildSheet(seatId);
   els.childSheetBackdrop.classList.remove('hidden');
 }
@@ -1072,9 +1366,11 @@ function populateChildSheet(seatId) {
 
   const isMorning = ui.shift === 'morning';
   const eff = getEffectiveStatus(seat, ui.dateKey, ui.shift);
+  const seatHouse = getSeatHouse(seat);
+  const houseMeta = seatHouse ? ` • ${getHouseFullLabel(seatHouse)}` : '';
 
   els.sheetChildName.textContent = seat.name;
-  els.sheetChildMeta.textContent = `${BUS_SHIFTS[ui.shift].fullLabel} • שורה ${seat.row} • ${COL_LABELS[seat.col] || ''}`;
+  els.sheetChildMeta.textContent = `${BUS_SHIFTS[ui.shift].fullLabel}${houseMeta} • שורה ${seat.row} • ${COL_LABELS[seat.col] || ''}`;
   els.sheetAutoClubHint.classList.toggle('hidden', isMorning || !eff.hasAutoClub);
 
   // Hide "חוג היום" option during morning shift
@@ -1115,10 +1411,14 @@ function openSeatEditor(seatId) {
   els.seatEditPos.textContent = `שורה ${seat.row} • ${COL_LABELS[seat.col] || ''}`;
   els.editSeatType.value = seat.type || 'child';
   els.editSeatName.value = seat.name || '';
+  if (els.editSeatHouse) {
+    els.editSeatHouse.value = getSeatHouse(seat) || 'snunit';
+  }
 
   const toggleFields = () => {
     const t = els.editSeatType.value;
     els.editNameField.classList.toggle('hidden', t === 'empty');
+    if (els.editHouseField) els.editHouseField.classList.toggle('hidden', t !== 'child');
     els.editClubsField.classList.toggle('hidden', t !== 'child');
   };
   toggleFields();
@@ -1332,9 +1632,61 @@ function bindEvents() {
     closeChildSheet();
   });
 
+  // Multi-day absence range (e.g. child flying abroad / sick)
+  els.rangeApplyBtn.addEventListener('click', async () => {
+    if (!ui.activeChildSeatId) return;
+    const start = els.rangeStartInput?.value;
+    const end = els.rangeEndInput?.value;
+    if (!start || !end) {
+      showToast('בחר תאריך התחלה ותאריך סיום');
+      return;
+    }
+    if (start > end) {
+      showToast('תאריך הסיום חייב להיות אחרי תאריך ההתחלה');
+      return;
+    }
+
+    const allDates = [];
+    let cursor = start;
+    while (cursor <= end && allDates.length < 30) {
+      allDates.push(cursor);
+      cursor = shiftDateKey(cursor, 1);
+    }
+    const schoolOnly = allDates.filter((d) => SCHOOL_DAYS.includes(getWeekday(d)));
+    const targetDates = schoolOnly.length > 0 ? schoolOnly : allDates;
+    const shifts = els.rangeBothShifts?.checked ? ['morning', 'afternoon'] : [ui.shift];
+    const seat = store.state.seats[ui.activeChildSeatId];
+    const note = els.sheetNoteInput.value.trim() || `נעדר (${formatDateShort(start)}–${formatDateShort(end)})`;
+
+    els.rangeApplyBtn.disabled = true;
+    try {
+      await store.setSeatAbsenceRange(ui.activeChildSeatId, targetDates, shifts, note);
+      const shiftDesc = shifts.length === 2 ? 'בוקר וצהריים' : BUS_SHIFTS[ui.shift].label;
+      showToast(`${seat?.name || ''}: סומן לא מגיע ל-${targetDates.length} ימים (${shiftDesc})`);
+      closeChildSheet();
+    } catch (err) {
+      console.error(err);
+      showToast('שגיאה בשמירת טווח ההיעדרות');
+    } finally {
+      els.rangeApplyBtn.disabled = false;
+    }
+  });
+
   $('close-child-sheet').addEventListener('click', closeChildSheet);
   els.childSheetBackdrop.addEventListener('click', (e) => {
     if (e.target === els.childSheetBackdrop) closeChildSheet();
+  });
+
+  // Missing Kids quick bar & sheet
+  els.missingBarBtn.addEventListener('click', openMissingSheet);
+  $('close-missing-sheet').addEventListener('click', closeMissingSheet);
+  els.missingSheetBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.missingSheetBackdrop) closeMissingSheet();
+  });
+  els.missingWhatsappBtn.addEventListener('click', sendMissingKidsWhatsApp);
+  $('account-missing-btn').addEventListener('click', () => {
+    els.userModalBackdrop.classList.add('hidden');
+    openMissingSheet();
   });
 
   // Seat editor form
@@ -1343,6 +1695,7 @@ function bindEvents() {
     if (!ui.editingSeatId || !store.state.user?.isAdmin) return;
     const type = els.editSeatType.value;
     const name = type === 'empty' ? '' : els.editSeatName.value.trim();
+    const house = type === 'child' ? els.editSeatHouse?.value || 'snunit' : '';
     const clubDays =
       type === 'child'
         ? Array.from(els.editClubDays.querySelectorAll('.day-toggle-btn.on')).map((b) =>
@@ -1350,7 +1703,7 @@ function bindEvents() {
           )
         : [];
 
-    await store.updateSeat(ui.editingSeatId, { type, name, clubDays });
+    await store.updateSeat(ui.editingSeatId, { type, name, house, clubDays });
     showToast('המושב עודכן לכל הצוות');
     closeSeatEditor();
   });
@@ -1502,10 +1855,11 @@ function bindEvents() {
     const nameInput = $('staff-name-input');
     const email = emailInput.value.trim();
     if (!email) return;
-    await store.approveStaff(email, nameInput.value.trim());
+    const chosenHouse = els.staffHouseSelect?.value || 'both';
+    await store.approveStaff(email, nameInput.value.trim(), chosenHouse);
     emailInput.value = '';
     nameInput.value = '';
-    showToast('איש הצוות נוסף ואושר לכניסה');
+    showToast(`איש הצוות נוסף ושויך ל-${getHouseShortLabel(chosenHouse)}`);
   });
 
   // Bottom navigation
@@ -1537,14 +1891,45 @@ function bindEvents() {
   els.schedNotifToggle.addEventListener('click', toggleEmailNotifications);
   els.accountNotifToggle.addEventListener('click', toggleEmailNotifications);
 
+  // Personal in-app phone Push notification switches
+  const togglePushNotifications = async () => {
+    const next = !Boolean(store.state.pushNotifications);
+    try {
+      const res = await store.setPushNotifications(next);
+      if (!res?.ok) {
+        if (res?.reason === 'unsupported') {
+          showToast('הדפדפן אינו תומך בהתראות Push (באייפון יש להתקין למסך הבית)');
+        } else if (res?.reason === 'denied') {
+          showToast('הרשאת ההתראות נחסמה במכשיר — אפשר בהגדרות הדפדפן');
+        } else {
+          showToast('לא ניתן היה להפעיל התראות Push');
+        }
+        return;
+      }
+      if (!res.enabled) {
+        showToast('התראות האפליקציה כובו עבורך');
+      } else if (res.needsVapidKey) {
+        showToast('התראות האפליקציה הודלקו (נדרש חיבור מפתח VAPID ב-Firebase לשליחה ברקע)');
+      } else {
+        showToast('התראות האפליקציה הופעלו לטלפון 🔔');
+      }
+    } catch (err) {
+      console.error(err);
+      showToast('שגיאה בעדכון התראות האפליקציה');
+    }
+  };
+  els.schedPushToggle.addEventListener('click', togglePushNotifications);
+  els.accountPushToggle.addEventListener('click', togglePushNotifications);
+
   // User account modal
   els.userMenuBtn.addEventListener('click', () => {
     const { user, mode } = store.state;
+    const myHouseLabel = getHouseFullLabel(getCurrentUserHouse());
     els.accountName.textContent = user?.displayName || 'משתמש';
     els.accountEmail.textContent = user?.email || '';
     els.accountRolePill.textContent = user?.isAdmin
-      ? 'הרשאה: מנהל ההסעה (יכול לשנות מקומות ישיבה, חוגים ולאשר צוות)'
-      : 'הרשאה: איש צוות מאושר (סימון נוכחות וסידור מלווים בזמן אמת)';
+      ? `הרשאה: מנהל ההסעה • מרכזון: ${myHouseLabel}`
+      : `הרשאה: איש צוות מאושר • מרכזון: ${myHouseLabel}`;
     renderEmailNotifToggles();
     els.signoutBtn.classList.toggle('hidden', mode !== 'firebase');
     els.userModalBackdrop.classList.remove('hidden');

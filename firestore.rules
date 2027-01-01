@@ -1,12 +1,12 @@
 rules_version = '2';
 
 // Assumed Data Model:
-// - /config/busLayout: { seats: map (51 fixed seat IDs, each {id, row, col, name<=100, type, clubDays<=5 of int 0..4}), updatedAt: number, updatedBy: string (== userEmail()) }
+// - /config/busLayout: { seats: map (51 fixed seat IDs, each {id, row, col, name<=100, type, house?: ''|'snunit'|'shahaf', clubDays<=5 of int 0..4}), updatedAt: number, updatedBy: string (== userEmail()) }
 // - /attendance/{docId}: ID matches YYYY-MM-DD(_morning)? -> { statuses: map (51 fixed seat IDs, each {state, note<=300, updatedBy<=100, updatedByEmail==userEmail(), updatedAt}), updatedAt: number, dateKey?: YYYY-MM-DD, shift?: 'morning'|'afternoon' }
 // - /schedules/{weekId}: ID matches YYYY-MM-DD -> { weekId?: == weekId, cells: map (15 fixed shift keys, each {people: list<=10 of {name<=100, email<=320}, cancelled: bool, updatedAt: number, updatedBy<=320, updatedByEmail==userEmail()}), updatedAt: number }
-// - /staff/{emailId}: { email: == emailId, name?: <=100, approved: bool, addedAt?: number, addedBy?: <=320 }
+// - /staff/{emailId}: { email: == emailId, name?: <=100, house?: ''|'snunit'|'shahaf'|'both', approved: bool, addedAt?: number, addedBy?: <=320 }
 // - /accessRequests/{emailId}: { email: == emailId, name?: <=100, photoURL?: '' | https:// <=2048, requestedAt: number }
-// - /userPrefs/{emailId}: { email: == emailId, emailNotifications: bool, updatedAt: number }
+// - /userPrefs/{emailId}: { email: == emailId, emailNotifications: bool, pushNotifications?: bool, fcmTokens?: list<=5 of string(10..512), updatedAt: number }
 // - /reminderLogs/{logId}: server-only (Admin SDK) idempotency logs
 //
 // Access Matrix:
@@ -77,12 +77,13 @@ service cloud.firestore {
     function isValidSeatDef(seat, seatId) {
       return seat is map
         && seat.keys().hasAll(['id', 'row', 'col', 'name', 'type', 'clubDays'])
-        && seat.keys().hasOnly(['id', 'row', 'col', 'name', 'type', 'clubDays'])
+        && seat.keys().hasOnly(['id', 'row', 'col', 'name', 'type', 'clubDays', 'house'])
         && seat.id == seatId
         && seat.row is int && seat.row >= 2 && seat.row <= 14
         && seat.col in ['lw', 'la', 'mid', 'ra', 'rw']
         && seat.name is string && seat.name.size() <= 100
         && seat.type in ['child', 'staff', 'empty']
+        && (!('house' in seat) || seat.house in ['', 'snunit', 'shahaf'])
         && seat.clubDays is list && seat.clubDays.size() <= 5
         && isValidClubDay(seat.clubDays, 0)
         && isValidClubDay(seat.clubDays, 1)
@@ -124,8 +125,7 @@ service cloud.firestore {
         && checkSeatDefIfChanged(seats, changed, 'r14-rw');
     }
 
-    function isValidBusLayoutBase(data) {
-      let ids = allSeatIds();
+    function isValidBusLayoutBaseWithIds(data, ids) {
       return data.keys().hasAll(['seats', 'updatedAt', 'updatedBy'])
         && data.keys().hasOnly(['seats', 'updatedAt', 'updatedBy'])
         && data.seats is map
@@ -135,11 +135,57 @@ service cloud.firestore {
         && data.updatedBy.lower() == userEmail();
     }
 
-    // Initial seed stays well under Firestore's 1,000-expression limit; admin-only
+    function isValidBusLayoutBase(data) {
+      return isValidBusLayoutBaseWithIds(data, allSeatIds());
+    }
+
+    function checkSeatKeysBound(k, reqKeys, optKeys) {
+      return k.hasAll(reqKeys) && k.hasOnly(optKeys);
+    }
+
+    function isSeatMapMinimal(seat, reqKeys, optKeys) {
+      return seat is map
+        && checkSeatKeysBound(seat.keys(), reqKeys, optKeys)
+        && seat.name is string && seat.name.size() <= 100;
+    }
+
+    function checkAllSeatMapsMinimal(seats) {
+      let reqKeys = ['id', 'row', 'col', 'name', 'type', 'clubDays'];
+      let optKeys = ['id', 'row', 'col', 'name', 'type', 'clubDays', 'house'];
+      return isSeatMapMinimal(seats['r2-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r2-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r2-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r2-rw'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r3-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r3-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r3-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r3-rw'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r4-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r4-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r4-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r4-rw'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r5-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r5-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r5-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r5-rw'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r6-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r6-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r6-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r6-rw'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r7-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r7-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r7-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r7-rw'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r8-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r8-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r8-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r8-rw'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r9-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r9-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r10-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r10-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r10-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r10-rw'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r11-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r11-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r11-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r11-rw'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r12-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r12-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r12-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r12-rw'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r13-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r13-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r13-ra'], reqKeys, optKeys) && isSeatMapMinimal(seats['r13-rw'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r14-lw'], reqKeys, optKeys) && isSeatMapMinimal(seats['r14-la'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r14-mid'], reqKeys, optKeys) && isSeatMapMinimal(seats['r14-ra'], reqKeys, optKeys)
+        && isSeatMapMinimal(seats['r14-rw'], reqKeys, optKeys);
+    }
+
+    // Initial seed validates all 51 seat shapes & name bounds well under Firestore's 1,000-expression limit; admin-only
     function isValidBusLayoutCreate(data) {
       let ids = allSeatIds();
-      return isValidBusLayoutBase(data)
-        && data.seats.keys().hasAll(ids);
+      return isValidBusLayoutBaseWithIds(data, ids)
+        && data.seats.keys().hasAll(ids)
+        && checkAllSeatMapsMinimal(data.seats);
     }
 
     function checkBusLayoutDiff(newSeats, oldSeats) {
@@ -267,6 +313,7 @@ service cloud.firestore {
         && isValidEscortPerson(cell.people, 8)
         && isValidEscortPerson(cell.people, 9)
         && cell.cancelled is bool
+        && (!cell.cancelled || cell.people.size() == 0)
         && cell.updatedAt is number
         && cell.updatedBy is string
         && cell.updatedBy.size() <= 320
@@ -274,8 +321,70 @@ service cloud.firestore {
         && cell.updatedByEmail.lower() == userEmail();
     }
 
-    function checkScheduleCellIfChanged(cells, changed, key) {
-      return !(key in changed) || (key in cells && isValidScheduleCellObj(cells[key]));
+    function isValidStaffNewCell(cell) {
+      return cell.cancelled == false
+        && (cell.people.size() == 0
+          || (cell.people.size() == 1 && cell.people[0].email.lower() == userEmail()));
+    }
+
+    function hasEmailAtIdx(people, idx, email) {
+      return people.size() > idx
+        && people[idx] is map
+        && ('email' in people[idx])
+        && people[idx].email is string
+        && people[idx].email.lower() == email;
+    }
+
+    function hasEmailInPeople(people, email) {
+      return hasEmailAtIdx(people, 0, email)
+        || hasEmailAtIdx(people, 1, email)
+        || hasEmailAtIdx(people, 2, email)
+        || hasEmailAtIdx(people, 3, email)
+        || hasEmailAtIdx(people, 4, email)
+        || hasEmailAtIdx(people, 5, email)
+        || hasEmailAtIdx(people, 6, email)
+        || hasEmailAtIdx(people, 7, email)
+        || hasEmailAtIdx(people, 8, email)
+        || hasEmailAtIdx(people, 9, email);
+    }
+
+    function isValidStaffAddedSelf(newPeople, oldPeople) {
+      let added = newPeople.removeAll(oldPeople);
+      return newPeople.size() == oldPeople.size() + 1
+        && oldPeople.removeAll(newPeople).size() == 0
+        && !hasEmailInPeople(oldPeople, userEmail())
+        && added.size() == 1
+        && added[0].email.lower() == userEmail();
+    }
+
+    function isValidStaffRemovedSelf(newPeople, oldPeople) {
+      let removed = oldPeople.removeAll(newPeople);
+      return oldPeople.size() == newPeople.size() + 1
+        && newPeople.removeAll(oldPeople).size() == 0
+        && removed.size() == 1
+        && removed[0] is map
+        && ('email' in removed[0])
+        && removed[0].email is string
+        && removed[0].email.lower() == userEmail();
+    }
+
+    function isValidStaffCellUpdate(newCell, oldCell) {
+      return oldCell is map
+        && oldCell.get('cancelled', false) == false
+        && newCell.cancelled == false
+        && oldCell.get('people', []) is list
+        && (newCell.people == oldCell.get('people', [])
+          || isValidStaffAddedSelf(newCell.people, oldCell.get('people', []))
+          || isValidStaffRemovedSelf(newCell.people, oldCell.get('people', [])));
+    }
+
+    function checkScheduleCellIfChanged(newCells, oldCells, changed, key) {
+      return !(key in changed)
+        || (key in newCells
+          && isValidScheduleCellObj(newCells[key])
+          && (isAdmin()
+            || (!(key in oldCells) && isValidStaffNewCell(newCells[key]))
+            || ((key in oldCells) && isValidStaffCellUpdate(newCells[key], oldCells[key]))));
     }
 
     function isValidScheduleBase(data, weekId) {
@@ -297,7 +406,9 @@ service cloud.firestore {
     function isValidScheduleCreate(data, weekId) {
       return isValidScheduleBase(data, weekId)
         && data.cells.size() <= 1
-        && (data.cells.size() == 0 || isValidScheduleCellObj(data.cells[data.cells.keys()[0]]));
+        && (data.cells.size() == 0
+          || (isValidScheduleCellObj(data.cells[data.cells.keys()[0]])
+            && (isAdmin() || isValidStaffNewCell(data.cells[data.cells.keys()[0]]))));
     }
 
     function checkScheduleDiff(newCells, oldCells) {
@@ -305,21 +416,21 @@ service cloud.firestore {
       let changed = diff.affectedKeys();
       return diff.removedKeys().size() == 0
         && changed.size() <= 1
-        && checkScheduleCellIfChanged(newCells, changed, '0_morning')
-        && checkScheduleCellIfChanged(newCells, changed, '0_afternoon')
-        && checkScheduleCellIfChanged(newCells, changed, '0_magen')
-        && checkScheduleCellIfChanged(newCells, changed, '1_morning')
-        && checkScheduleCellIfChanged(newCells, changed, '1_afternoon')
-        && checkScheduleCellIfChanged(newCells, changed, '1_magen')
-        && checkScheduleCellIfChanged(newCells, changed, '2_morning')
-        && checkScheduleCellIfChanged(newCells, changed, '2_afternoon')
-        && checkScheduleCellIfChanged(newCells, changed, '2_magen')
-        && checkScheduleCellIfChanged(newCells, changed, '3_morning')
-        && checkScheduleCellIfChanged(newCells, changed, '3_afternoon')
-        && checkScheduleCellIfChanged(newCells, changed, '3_magen')
-        && checkScheduleCellIfChanged(newCells, changed, '4_morning')
-        && checkScheduleCellIfChanged(newCells, changed, '4_afternoon')
-        && checkScheduleCellIfChanged(newCells, changed, '4_magen');
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '0_morning')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '0_afternoon')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '0_magen')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '1_morning')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '1_afternoon')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '1_magen')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '2_morning')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '2_afternoon')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '2_magen')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '3_morning')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '3_afternoon')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '3_magen')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '4_morning')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '4_afternoon')
+        && checkScheduleCellIfChanged(newCells, oldCells, changed, '4_magen');
     }
 
     function isValidScheduleUpdate(data, oldData, weekId) {
@@ -330,11 +441,12 @@ service cloud.firestore {
 
     function isValidStaff(data, emailId) {
       return data.keys().hasAll(['email', 'approved'])
-        && data.keys().hasOnly(['email', 'name', 'approved', 'addedAt', 'addedBy'])
+        && data.keys().hasOnly(['email', 'name', 'house', 'approved', 'addedAt', 'addedBy'])
         && isValidEmailStr(data.email)
         && data.email.lower() == emailId
         && data.approved is bool
         && (!('name' in data) || (data.name is string && data.name.size() <= 100))
+        && (!('house' in data) || data.house in ['', 'snunit', 'shahaf', 'both'])
         && (!('addedAt' in data) || data.addedAt is number)
         && (!('addedBy' in data) || isValidEmailStr(data.addedBy));
     }
@@ -349,12 +461,26 @@ service cloud.firestore {
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 2048 && (data.photoURL == '' || data.photoURL.matches('^https://.*'))));
     }
 
+    function isValidFcmToken(tokens, idx) {
+      return tokens.size() <= idx
+        || (tokens[idx] is string && tokens[idx].size() >= 10 && tokens[idx].size() <= 512);
+    }
+
     function isValidUserPrefs(data, emailId) {
       return data.keys().hasAll(['email', 'emailNotifications', 'updatedAt'])
-        && data.keys().hasOnly(['email', 'emailNotifications', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'emailNotifications', 'pushNotifications', 'fcmTokens', 'updatedAt'])
         && isValidEmailStr(data.email)
         && data.email.lower() == emailId
         && data.emailNotifications is bool
+        && (!('pushNotifications' in data) || data.pushNotifications is bool)
+        && (!('fcmTokens' in data)
+          || (data.fcmTokens is list
+            && data.fcmTokens.size() <= 5
+            && isValidFcmToken(data.fcmTokens, 0)
+            && isValidFcmToken(data.fcmTokens, 1)
+            && isValidFcmToken(data.fcmTokens, 2)
+            && isValidFcmToken(data.fcmTokens, 3)
+            && isValidFcmToken(data.fcmTokens, 4)))
         && data.updatedAt is number;
     }
 
