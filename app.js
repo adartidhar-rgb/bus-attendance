@@ -27,6 +27,7 @@ const COL_LABELS = {
 
 const APP_PUBLIC_URL = 'https://adartidhar-rgb.github.io/bus-attendance/';
 const FIT_MODE_KEY = 'bus_app_fit_mode_v1';
+const VAC_FIT_MODE_KEY = 'bus_app_vac_fit_mode_v1';
 const APP_MODE_KEY = 'bus_app_mode_v1';
 const DISMISSED_ALERTS_KEY = 'bus_app_dismissed_alerts_v1';
 
@@ -157,6 +158,13 @@ const ui = {
   fitMode: (() => {
     try {
       return localStorage.getItem(FIT_MODE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  })(),
+  vacFitMode: (() => {
+    try {
+      return localStorage.getItem(VAC_FIT_MODE_KEY) === '1';
     } catch {
       return false;
     }
@@ -545,12 +553,15 @@ function render() {
   const showTeam = isAdmin && (isVacMode ? ui.vacTab === 'team' : ui.activeTab === 'team');
   els.tabTeam.classList.toggle('hidden', !showTeam);
 
-  const fitActive = !isVacMode && ui.fitMode && ui.activeTab === 'bus';
+  const isBusTab = !isVacMode && ui.activeTab === 'bus';
+  const isVacAttTab = isVacMode && ui.vacTab === 'vac-attendance';
+  const canUseFitMode = isBusTab || isVacAttTab;
+  const fitActive = (isBusTab && ui.fitMode) || (isVacAttTab && ui.vacFitMode);
   els.appShell.classList.toggle('fit-mode', fitActive);
-  els.fitModeBtn.classList.toggle('hidden', isVacMode || ui.activeTab !== 'bus');
-  els.fitModeBtn.classList.toggle('active', ui.fitMode);
-  els.fitModeBtn.setAttribute('aria-pressed', String(ui.fitMode));
-  els.fitModeLabel.textContent = ui.fitMode ? 'רגיל' : 'מסך מלא';
+  els.fitModeBtn.classList.toggle('hidden', !canUseFitMode);
+  els.fitModeBtn.classList.toggle('active', fitActive);
+  els.fitModeBtn.setAttribute('aria-pressed', String(fitActive));
+  els.fitModeLabel.textContent = fitActive ? 'רגיל' : 'מסך מלא';
 
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === ui.activeTab);
@@ -1868,8 +1879,17 @@ function bindEvents() {
     els.setupModalBackdrop.classList.remove('hidden');
   });
 
-  // Fit-to-screen toggle
+  // Fit-to-screen toggle (Bus view & Vacation Attendance view)
   els.fitModeBtn.addEventListener('click', () => {
+    if (ui.appMode === 'vacation' && ui.vacTab === 'vac-attendance') {
+      ui.vacFitMode = !ui.vacFitMode;
+      try {
+        localStorage.setItem(VAC_FIT_MODE_KEY, ui.vacFitMode ? '1' : '0');
+      } catch {}
+      render();
+      showToast(ui.vacFitMode ? 'תצוגת כל הילדים במסך אחד' : 'חזרה לתצוגה רגילה');
+      return;
+    }
     ui.fitMode = !ui.fitMode;
     try {
       localStorage.setItem(FIT_MODE_KEY, ui.fitMode ? '1' : '0');
@@ -2510,9 +2530,32 @@ function bindEvents() {
     if (e.target === els.setupModalBackdrop) els.setupModalBackdrop.classList.add('hidden');
   });
 
-  // Bus Mode <-> Vacation Mode switcher (open to all team members)
+  // Side Menu Drawer & Mode Switcher (Bus Mode <-> Vacation Mode)
+  const openSideDrawer = () => {
+    const backdrop = $('side-drawer-backdrop');
+    if (!backdrop) return;
+    backdrop.classList.remove('hidden');
+    $('open-drawer-btn')?.setAttribute('aria-expanded', 'true');
+  };
+  const closeSideDrawer = () => {
+    const backdrop = $('side-drawer-backdrop');
+    if (!backdrop) return;
+    backdrop.classList.add('hidden');
+    $('open-drawer-btn')?.setAttribute('aria-expanded', 'false');
+  };
+
+  $('open-drawer-btn')?.addEventListener('click', openSideDrawer);
+  $('close-drawer-btn')?.addEventListener('click', closeSideDrawer);
+  $('side-drawer-backdrop')?.addEventListener('click', (e) => {
+    if (e.target === $('side-drawer-backdrop')) closeSideDrawer();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeSideDrawer();
+  });
+
   const setAppMode = (nextMode) => {
     const clean = nextMode === 'vacation' ? 'vacation' : 'bus';
+    closeSideDrawer();
     if (ui.appMode === clean) return;
     ui.appMode = clean;
     ui.editMode = false;
@@ -2521,6 +2564,7 @@ function bindEvents() {
       localStorage.setItem(APP_MODE_KEY, clean);
     } catch {}
     render();
+    showToast(clean === 'vacation' ? 'עברת למצב ימי חופש ☀️' : 'עברת למצב הסעות 🚌');
   };
   $('mode-bus-btn')?.addEventListener('click', () => setAppMode('bus'));
   $('mode-vacation-btn')?.addEventListener('click', () => setAppMode('vacation'));

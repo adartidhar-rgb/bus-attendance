@@ -385,7 +385,7 @@ export function createVacationController({
 
         const badgesHtml = [
           entry.reminderTime
-            ? `<span class="vac-time-pill">⏰ ${escapeHtml(entry.reminderTime)} (תזכורת ${escapeHtml(triggerTime)})</span>`
+            ? `<span class="vac-time-pill">⏰ ${escapeHtml(entry.reminderTime)}<span class="vac-time-sub"> (תזכורת ${escapeHtml(triggerTime)})</span></span>`
             : '',
           entry.note ? `<span class="vac-note-snippet">📝 ${escapeHtml(entry.note)}</span>` : '',
         ]

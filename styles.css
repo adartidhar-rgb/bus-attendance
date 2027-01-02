@@ -3906,6 +3906,352 @@ button, input, select {
   color: var(--ink);
 }
 
+/* ==================== VACATION ATTENDANCE FIT-TO-SCREEN (FULL SCREEN) ==================== */
+.app-shell.fit-mode .vac-nav-item {
+  padding: 5px 4px;
+  font-size: 0.66rem;
+  gap: 2px;
+}
+
+.app-shell.fit-mode .vac-nav-item svg {
+  width: 18px;
+  height: 18px;
+}
+
+.app-shell.fit-mode #tab-vac-attendance {
+  padding: 4px 6px calc(56px + var(--safe-bottom));
+}
+
+.app-shell.fit-mode #vac-att-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-shell.fit-mode .vac-hero-card {
+  padding: 4px 6px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+}
+
+.app-shell.fit-mode .vac-hero-top,
+.app-shell.fit-mode #vac-day-staff-strip,
+.app-shell.fit-mode #vac-plan-card,
+.app-shell.fit-mode #vac-missing-bar-btn,
+.app-shell.fit-mode .vac-search-wrap {
+  display: none !important;
+}
+
+.app-shell.fit-mode .vac-date-pills {
+  margin-top: 0;
+  gap: 4px;
+}
+
+.app-shell.fit-mode .vac-date-pill {
+  padding: 3px 8px;
+  font-size: 0.7rem;
+  border-radius: 8px;
+  gap: 3px;
+  flex-direction: row;
+}
+
+.app-shell.fit-mode .vac-house-switcher {
+  margin-bottom: 4px;
+  padding: 3px;
+  border-radius: 10px;
+}
+
+.app-shell.fit-mode .vac-house-btn {
+  padding: 5px 6px;
+  font-size: 0.78rem;
+  border-radius: 8px;
+}
+
+.app-shell.fit-mode .vac-stats-strip {
+  margin-bottom: 5px;
+  gap: 4px;
+}
+
+.app-shell.fit-mode .vac-stat-chip {
+  flex-direction: row;
+  justify-content: center;
+  padding: 4px 3px;
+  gap: 3px;
+  font-size: 0.66rem;
+  border-radius: 8px;
+}
+
+.app-shell.fit-mode .vac-stat-chip strong {
+  font-size: 0.78rem;
+}
+
+.app-shell.fit-mode .vac-stat-chip .stat-dot {
+  width: 6px;
+  height: 6px;
+}
+
+.app-shell.fit-mode .vac-attendance-list {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(42px, calc((100% - 35px) / 8));
+  align-content: start;
+  gap: 5px;
+  overflow-y: auto;
+}
+
+.app-shell.fit-mode .vac-attendance-list .empty-state {
+  grid-column: 1 / -1;
+}
+
+.app-shell.fit-mode .vac-child-row {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 3px 3px;
+  border-radius: 10px;
+  min-height: 0;
+}
+
+.app-shell.fit-mode .vac-child-main {
+  order: -1;
+  flex: 0 0 auto;
+  width: 100%;
+  text-align: center;
+  padding: 0;
+}
+
+.app-shell.fit-mode .vac-child-name-row {
+  justify-content: center;
+  gap: 0;
+}
+
+.app-shell.fit-mode .vac-child-name-row strong {
+  font-size: 0.76rem;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.app-shell.fit-mode .vac-state-tag,
+.app-shell.fit-mode .vac-note-snippet,
+.app-shell.fit-mode .vac-time-sub {
+  display: none;
+}
+
+.app-shell.fit-mode .vac-child-badges {
+  justify-content: center;
+  margin-top: 1px;
+  gap: 2px;
+}
+
+.app-shell.fit-mode .vac-time-pill {
+  font-size: 0.6rem;
+  padding: 0 4px;
+  border-radius: 5px;
+  line-height: 1.2;
+}
+
+.app-shell.fit-mode .vac-check-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  border-width: 1.8px;
+}
+
+/* ==================== SIDE MENU DRAWER (RTL) ==================== */
+.drawer-menu-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: #f8fafc;
+  color: var(--navy);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease;
+}
+
+.drawer-menu-btn:active {
+  background: #e2e8f0;
+}
+
+.app-shell.fit-mode .drawer-menu-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
+.app-shell.fit-mode .drawer-menu-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.side-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  display: flex;
+  justify-content: flex-start;
+  animation: fadeIn 0.16s ease;
+}
+
+.side-drawer-backdrop.hidden {
+  display: none;
+}
+
+.side-drawer {
+  width: 285px;
+  max-width: 82vw;
+  height: 100dvh;
+  background: #ffffff;
+  box-shadow: -8px 0 30px rgba(15, 23, 42, 0.2);
+  display: flex;
+  flex-direction: column;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(20px + var(--safe-bottom));
+  gap: 14px;
+  animation: slideInRight 0.18s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes slideInRight {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+.side-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.side-drawer-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.side-drawer-brand strong {
+  font-size: 1rem;
+  color: var(--navy);
+}
+
+.side-drawer-section-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  margin-bottom: 6px;
+}
+
+.drawer-mode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.drawer-mode-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: #f8fafc;
+  text-align: right;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+
+.drawer-mode-card:active {
+  transform: scale(0.985);
+}
+
+.drawer-mode-card.active {
+  border-color: var(--navy);
+  background: #eff6ff;
+  box-shadow: 0 2px 10px rgba(20, 35, 62, 0.1);
+}
+
+.drawer-mode-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  flex-shrink: 0;
+}
+
+.drawer-mode-card.active .drawer-mode-icon {
+  background: var(--navy);
+  border-color: var(--navy);
+}
+
+.drawer-mode-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.drawer-mode-info strong {
+  font-size: 0.94rem;
+  color: var(--ink);
+}
+
+.drawer-mode-info span {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  line-height: 1.3;
+}
+
+.drawer-mode-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: transparent;
+  flex-shrink: 0;
+}
+
+.drawer-mode-card.active .drawer-mode-check {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+.side-drawer-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
 @media (max-width: 375px) {
   .bus-chassis {
     padding: 10px 5px 12px;

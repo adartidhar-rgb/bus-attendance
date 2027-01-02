@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=17" />
+  <link rel="stylesheet" href="./styles.css?v=18" />
 </head>
 <body>
   <!-- ================= AUTH / GATE SCREENS ================= -->
@@ -84,6 +84,13 @@
     <header class="app-header">
       <div class="header-row">
         <div class="brand">
+          <button id="open-drawer-btn" type="button" class="drawer-menu-btn" aria-label="פתח תפריט מעבר בין הסעות לחופש" title="תפריט">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6"/>
+              <line x1="3" y1="12" x2="21" y2="12"/>
+              <line x1="3" y1="18" x2="21" y2="18"/>
+            </svg>
+          </button>
           <img src="./icons/icon-192.png" alt="" class="brand-icon" width="32" height="32" />
           <div>
             <h1 id="app-header-title" class="app-title">הסעת הילדים</h1>
@@ -95,7 +102,7 @@
         </div>
 
         <div class="header-actions">
-          <button id="fit-mode-btn" type="button" class="fit-toggle-btn" aria-pressed="false" title="הצג את כל האוטובוס במסך אחד">
+          <button id="fit-mode-btn" type="button" class="fit-toggle-btn" aria-pressed="false" title="הצג הכל במסך אחד">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="15 3 21 3 21 9"/>
               <polyline points="9 21 3 21 3 15"/>
@@ -123,16 +130,6 @@
             <span id="user-initials">א</span>
           </button>
         </div>
-      </div>
-
-      <!-- Mode Switcher: Bus Mode vs Vacation Mode (open to all team members) -->
-      <div class="mode-switcher" role="tablist" aria-label="מצב עבודה">
-        <button id="mode-bus-btn" type="button" class="mode-switch-btn active" role="tab" aria-selected="true">
-          🚌 הסעות (ימי לימודים)
-        </button>
-        <button id="mode-vacation-btn" type="button" class="mode-switch-btn" role="tab" aria-selected="false">
-          ☀️ ימי חופש
-        </button>
       </div>
 
       <!-- Expandable Search Bar -->
@@ -1123,9 +1120,49 @@
     </div>
   </div>
 
+  <!-- ================= SIDE MENU DRAWER (BUS MODE <-> VACATION MODE) ================= -->
+  <div id="side-drawer-backdrop" class="side-drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="תפריט מעבר בין מצבי עבודה">
+    <aside class="side-drawer">
+      <div class="side-drawer-header">
+        <div class="side-drawer-brand">
+          <img src="./icons/icon-192.png" alt="" width="30" height="30" class="brand-icon" />
+          <strong>תפריט ראשי</strong>
+        </div>
+        <button id="close-drawer-btn" type="button" class="close-btn" aria-label="סגור תפריט">✕</button>
+      </div>
+
+      <div>
+        <div class="side-drawer-section-label">בחר מצב עבודה</div>
+        <div class="drawer-mode-list" role="tablist" aria-label="מצב עבודה">
+          <button id="mode-bus-btn" type="button" class="drawer-mode-card active" role="tab" aria-selected="true">
+            <span class="drawer-mode-icon" aria-hidden="true">🚌</span>
+            <span class="drawer-mode-info">
+              <strong>הסעות (ימי לימודים)</strong>
+              <span>מפת אוטובוס, חוגים קבועים וסידור מלווים</span>
+            </span>
+            <span class="drawer-mode-check" aria-hidden="true">✓</span>
+          </button>
+
+          <button id="mode-vacation-btn" type="button" class="drawer-mode-card" role="tab" aria-selected="false">
+            <span class="drawer-mode-icon" aria-hidden="true">☀️</span>
+            <span class="drawer-mode-info">
+              <strong>ימי חופש</strong>
+              <span>נוכחות, לו״ז ומשימות, סידור עבודה ונתונים</span>
+            </span>
+            <span class="drawer-mode-check" aria-hidden="true">✓</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="side-drawer-footer">
+        שחף (ד׳–ו׳) • סנונית (א׳–ג׳)
+      </div>
+    </aside>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=17"></script>
+  <script type="module" src="./app.js?v=18"></script>
 </body>
 </html>
