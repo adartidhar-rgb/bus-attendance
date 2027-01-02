@@ -12,7 +12,7 @@ rules_version = '2';
 //
 // Access Matrix:
 // - /config/busLayout: read -> isAuthorized(); create, delete -> isAdmin(); update -> isLeaderOrAdmin()
-// - /attendance/{docId}: read, create, update -> isAuthorized() (marking state=='absent' or clearing day -> isLeaderOrAdmin()); delete -> isAdmin()
+// - /attendance/{docId}: read, create, update -> isAuthorized() (regular staff -> state in ['arrived','pending'] only; marking 'absent'/'club' or clearing day -> isLeaderOrAdmin()); delete -> isAdmin()
 // - /schedules/{weekId}: read, create, update -> isAuthorized() (other staff edits & shift cancel -> isLeaderOrAdmin(), regular staff -> self-only); delete -> isAdmin()
 // - /staff/{emailId}: get -> isAuthorized() || self; list -> isAuthorized(); create, delete -> isAdmin(); update -> isAdmin() || (isApprovedStaff() && self && name-only)
 // - /accessRequests/{emailId}: get, delete -> isAdmin() || self; list -> isAdmin(); create, update -> self
@@ -207,7 +207,7 @@ service cloud.firestore {
         && entry.keys().hasAll(['state', 'note', 'updatedBy', 'updatedByEmail', 'updatedAt'])
         && entry.keys().hasOnly(['state', 'note', 'updatedBy', 'updatedByEmail', 'updatedAt'])
         && entry.state in ['arrived', 'absent', 'club', 'pending']
-        && (entry.state != 'absent' || isLeaderOrAdmin())
+        && (entry.state in ['arrived', 'pending'] || isLeaderOrAdmin())
         && entry.note is string
         && entry.note.size() <= 300
         && entry.updatedBy is string
@@ -557,7 +557,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Daily attendance (morning & afternoon): approved team can mark arrival/club; ONLY admin & leaders can mark absent or clear day
+    // Daily attendance (morning & afternoon): regular staff can mark arrived/pending ONLY; ONLY admin & leaders can mark absent, club, or clear day
     match /attendance/{docId} {
       allow read: if isAuthorized();
       allow create: if isAuthorized() && isValidAttendanceCreate(request.resource.data, docId);

@@ -73,37 +73,37 @@ export const STAFF_ROLE_OPTIONS = [
 export function createDefaultSeats() {
   const list = [
     // Row 2
-    { id: 'r2-lw', row: 2, col: 'lw', name: 'יואב ל', type: 'child', house: 'snunit', clubDays: [] },
-    { id: 'r2-la', row: 2, col: 'la', name: 'ניר', type: 'child', house: 'snunit', clubDays: [] },
+    { id: 'r2-lw', row: 2, col: 'lw', name: 'יואב ל', type: 'child', house: 'snunit', clubDays: [0, 3] },
+    { id: 'r2-la', row: 2, col: 'la', name: 'ניר', type: 'child', house: 'snunit', clubDays: [0, 1] },
     { id: 'r2-ra', row: 2, col: 'ra', name: 'מדריך', type: 'staff', house: '', clubDays: [] },
     { id: 'r2-rw', row: 2, col: 'rw', name: 'מדריך', type: 'staff', house: '', clubDays: [] },
 
     // Row 3
-    { id: 'r3-lw', row: 3, col: 'lw', name: 'יונתן', type: 'child', house: 'snunit', clubDays: [] },
-    { id: 'r3-la', row: 3, col: 'la', name: 'יובל', type: 'child', house: 'snunit', clubDays: [] },
-    { id: 'r3-ra', row: 3, col: 'ra', name: 'אפק', type: 'child', house: 'snunit', clubDays: [] },
+    { id: 'r3-lw', row: 3, col: 'lw', name: 'יונתן', type: 'child', house: 'snunit', clubDays: [3] },
+    { id: 'r3-la', row: 3, col: 'la', name: 'יובל', type: 'child', house: 'snunit', clubDays: [0, 1] },
+    { id: 'r3-ra', row: 3, col: 'ra', name: 'אפק', type: 'child', house: 'snunit', clubDays: [0, 3] },
     { id: 'r3-rw', row: 3, col: 'rw', name: 'נויה ג', type: 'child', house: 'snunit', clubDays: [] },
 
     // Row 4
-    { id: 'r4-lw', row: 4, col: 'lw', name: 'יותם', type: 'child', house: 'snunit', clubDays: [] },
-    { id: 'r4-la', row: 4, col: 'la', name: 'אסיף', type: 'child', house: 'snunit', clubDays: [] },
+    { id: 'r4-lw', row: 4, col: 'lw', name: 'יותם', type: 'child', house: 'snunit', clubDays: [0, 3] },
+    { id: 'r4-la', row: 4, col: 'la', name: 'אסיף', type: 'child', house: 'snunit', clubDays: [0, 3] },
     { id: 'r4-ra', row: 4, col: 'ra', name: 'ארבל ס', type: 'child', house: 'snunit', clubDays: [] },
-    { id: 'r4-rw', row: 4, col: 'rw', name: 'ליאל', type: 'child', house: 'snunit', clubDays: [] },
+    { id: 'r4-rw', row: 4, col: 'rw', name: 'ליאל', type: 'child', house: 'snunit', clubDays: [3] },
 
     // Row 5
     { id: 'r5-lw', row: 5, col: 'lw', name: 'רז', type: 'child', house: 'snunit', clubDays: [] },
-    { id: 'r5-la', row: 5, col: 'la', name: 'אורי', type: 'child', house: 'snunit', clubDays: [] },
-    { id: 'r5-ra', row: 5, col: 'ra', name: 'איתן', type: 'child', house: 'snunit', clubDays: [] },
-    { id: 'r5-rw', row: 5, col: 'rw', name: 'יאיר', type: 'child', house: 'snunit', clubDays: [] },
+    { id: 'r5-la', row: 5, col: 'la', name: 'אורי', type: 'child', house: 'snunit', clubDays: [3, 4] },
+    { id: 'r5-ra', row: 5, col: 'ra', name: 'איתן', type: 'child', house: 'snunit', clubDays: [0, 3] },
+    { id: 'r5-rw', row: 5, col: 'rw', name: 'יאיר', type: 'child', house: 'snunit', clubDays: [1] },
 
     // Row 6
-    { id: 'r6-lw', row: 6, col: 'lw', name: 'נויה ע', type: 'child', house: 'snunit', clubDays: [] },
+    { id: 'r6-lw', row: 6, col: 'lw', name: 'נויה ע', type: 'child', house: 'snunit', clubDays: [0, 1] },
     { id: 'r6-la', row: 6, col: 'la', name: 'ליאם', type: 'child', house: 'snunit', clubDays: [] },
     { id: 'r6-ra', row: 6, col: 'ra', name: 'שירה', type: 'child', house: 'snunit', clubDays: [] },
-    { id: 'r6-rw', row: 6, col: 'rw', name: 'גאיה', type: 'child', house: 'snunit', clubDays: [] },
+    { id: 'r6-rw', row: 6, col: 'rw', name: 'גאיה', type: 'child', house: 'snunit', clubDays: [0, 1, 4] },
 
     // Row 7
-    { id: 'r7-lw', row: 7, col: 'lw', name: 'יואב ש', type: 'child', house: 'snunit', clubDays: [] },
+    { id: 'r7-lw', row: 7, col: 'lw', name: 'יואב ש', type: 'child', house: 'snunit', clubDays: [1, 4] },
     { id: 'r7-la', row: 7, col: 'la', name: 'איתי', type: 'child', house: 'snunit', clubDays: [] },
     { id: 'r7-ra', row: 7, col: 'ra', name: 'אביאל', type: 'child', house: 'snunit', clubDays: [] },
     { id: 'r7-rw', row: 7, col: 'rw', name: 'ארבל ק', type: 'child', house: 'snunit', clubDays: [] },
@@ -111,8 +111,8 @@ export function createDefaultSeats() {
     // Row 8 (הילה & תמרה start Shahaf on left; מרק & עומר finish Snunit on right)
     { id: 'r8-lw', row: 8, col: 'lw', name: 'הילה', type: 'child', house: 'shahaf', clubDays: [] },
     { id: 'r8-la', row: 8, col: 'la', name: 'תמרה', type: 'child', house: 'shahaf', clubDays: [] },
-    { id: 'r8-ra', row: 8, col: 'ra', name: 'מרק', type: 'child', house: 'snunit', clubDays: [] },
-    { id: 'r8-rw', row: 8, col: 'rw', name: 'עומר', type: 'child', house: 'snunit', clubDays: [] },
+    { id: 'r8-ra', row: 8, col: 'ra', name: 'מרק', type: 'child', house: 'snunit', clubDays: [4] },
+    { id: 'r8-rw', row: 8, col: 'rw', name: 'עומר', type: 'child', house: 'snunit', clubDays: [1, 4] },
 
     // Row 9 (Right side is middle bus door)
     { id: 'r9-lw', row: 9, col: 'lw', name: 'דר', type: 'child', house: 'shahaf', clubDays: [] },

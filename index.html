@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=13" />
+  <link rel="stylesheet" href="./styles.css?v=14" />
 </head>
 <body>
   <!-- ================= AUTH / GATE SCREENS ================= -->
@@ -457,7 +457,7 @@
       </div>
 
       <div id="sheet-auto-club-hint" class="club-hint hidden">
-        לילד/ה יש חוג קבוע ביום זה. ניתן לשנות להיום בלבד (למשל אם החוג בוטל).
+        לילד/ה יש חוג קבוע ביום זה. אם הילד עלה להסעה בכל זאת ניתן לסמן ✓ הגיע להסעה.
       </div>
 
       <div id="sheet-absent-lock-hint" class="club-hint hidden">
@@ -473,7 +473,7 @@
           <span class="opt-icon">✕</span>
           <span>לא מגיע (הורה הודיע)</span>
         </button>
-        <button type="button" class="status-opt opt-club" data-state="club">
+        <button type="button" class="status-opt opt-club leader-or-admin-only" data-state="club">
           <span class="opt-icon">✕</span>
           <span>חוג היום</span>
         </button>
@@ -725,6 +725,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=13"></script>
+  <script type="module" src="./app.js?v=14"></script>
 </body>
 </html>

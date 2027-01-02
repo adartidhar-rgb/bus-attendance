@@ -1675,7 +1675,7 @@ function populateChildSheet(seatId) {
   if (!seat) return;
 
   const isMorning = ui.shift === 'morning';
-  const canMarkAbsent = Boolean(store.state.user?.isLeaderOrAdmin);
+  const isLeaderOrAdmin = Boolean(store.state.user?.isLeaderOrAdmin);
   const eff = getEffectiveStatus(seat, ui.dateKey, ui.shift);
   const seatHouse = getSeatHouse(seat);
   const houseMeta = seatHouse ? ` • ${getHouseFullLabel(seatHouse)}` : '';
@@ -1684,15 +1684,31 @@ function populateChildSheet(seatId) {
   els.sheetChildMeta.textContent = `${BUS_SHIFTS[ui.shift].fullLabel}${houseMeta} • שורה ${seat.row} • ${COL_LABELS[seat.col] || ''}`;
   els.sheetAutoClubHint.classList.toggle('hidden', isMorning || !eff.hasAutoClub);
   if (els.sheetAbsentLockHint) {
-    els.sheetAbsentLockHint.classList.toggle('hidden', canMarkAbsent || eff.state !== 'absent');
+    els.sheetAbsentLockHint.classList.toggle('hidden', isLeaderOrAdmin || eff.state !== 'absent');
   }
   if (els.saveNoteBtn) {
-    els.saveNoteBtn.disabled = !canMarkAbsent && eff.state === 'absent';
+    els.saveNoteBtn.disabled = !isLeaderOrAdmin && (eff.state === 'absent' || eff.state === 'club');
   }
 
-  // Hide "חוג היום" option during morning shift
+  // Hide "חוג קבוע" during morning shift, Fri/Sat, OR for regular staff (Admin & Leaders only)
+  const weekday = getWeekday(ui.dateKey);
+  const isSchoolDay = SCHOOL_DAYS.includes(weekday);
   const clubOptBtn = document.querySelector('.status-opt[data-state="club"]');
-  if (clubOptBtn) clubOptBtn.classList.toggle('hidden', isMorning);
+  if (clubOptBtn) {
+    clubOptBtn.classList.toggle('hidden', isMorning || !isLeaderOrAdmin || !isSchoolDay);
+    const labelSpan = clubOptBtn.querySelector('span:last-child');
+    if (labelSpan && isSchoolDay) {
+      if (eff.hasAutoClub && eff.state === 'club') {
+        labelSpan.textContent = `הסר חוג קבוע (יום ${DAY_NAMES_HE[weekday]})`;
+      } else if (eff.hasAutoClub) {
+        labelSpan.textContent = `החזר לחוג (יום ${DAY_NAMES_HE[weekday]})`;
+      } else {
+        labelSpan.textContent = `חוג קבוע (יום ${DAY_NAMES_HE[weekday]})`;
+      }
+    }
+  }
+  const absentOptBtn = document.querySelector('.status-opt[data-state="absent"]');
+  if (absentOptBtn) absentOptBtn.classList.toggle('hidden', !isLeaderOrAdmin);
 
   if (document.activeElement !== els.sheetNoteInput) {
     els.sheetNoteInput.value = eff.note || '';
@@ -1943,14 +1959,52 @@ function bindEvents() {
     btn.addEventListener('click', async () => {
       if (!ui.activeChildSeatId) return;
       const nextState = btn.dataset.state;
-      if (nextState === 'absent' && !store.state.user?.isLeaderOrAdmin) {
-        showToast('רק מנהל או מוביל יכולים לסמן ״לא מגיע״');
+      if ((nextState === 'absent' || nextState === 'club') && !store.state.user?.isLeaderOrAdmin) {
+        showToast('רק מנהל או מוביל יכולים לסמן ״לא מגיע״ או ״חוג״');
         return;
       }
       const note = els.sheetNoteInput.value;
-      const seat = store.state.seats[ui.activeChildSeatId];
+      const seatId = ui.activeChildSeatId;
+      const seat = store.state.seats[seatId];
+      if (!seat) return;
       try {
-        await store.setSeatAttendance(ui.dateKey, ui.shift, ui.activeChildSeatId, nextState, note);
+        if (nextState === 'club') {
+          const weekday = getWeekday(ui.dateKey);
+          if (!SCHOOL_DAYS.includes(weekday) || ui.shift === 'morning') {
+            showToast('ניתן להגדיר חוג קבוע בימים א׳–ה׳ בהסעת צהריים בלבד');
+            return;
+          }
+          const eff = getEffectiveStatus(seat, ui.dateKey, ui.shift);
+          const attKey = getAttendanceKey(ui.dateKey, ui.shift);
+          const hasExplicitToday = Boolean((store.state.attendanceByKey[attKey] || {})[seatId]);
+          const currDays = Array.isArray(seat.clubDays) ? seat.clubDays : [];
+
+          if (eff.hasAutoClub && eff.state === 'club') {
+            // Permanently remove this weekday from weekly club schedule
+            const nextDays = currDays.filter((d) => d !== weekday);
+            await store.updateSeat(seatId, { clubDays: nextDays });
+            if (hasExplicitToday) {
+              await store.setSeatAttendance(ui.dateKey, ui.shift, seatId, 'pending', note);
+            }
+            showToast(`${seat.name}: הוסר מחוג קבוע ביום ${DAY_NAMES_HE[weekday]}`);
+          } else if (eff.hasAutoClub) {
+            // Already a permanent club day — restore today back to club
+            await store.setSeatAttendance(ui.dateKey, ui.shift, seatId, 'club', note);
+            showToast(`${seat.name}: הוחזר לחוג היום`);
+          } else {
+            // Permanently add this weekday to weekly club schedule forever!
+            const nextDays = Array.from(new Set([...currDays, weekday])).sort();
+            await store.updateSeat(seatId, { clubDays: nextDays });
+            if (hasExplicitToday) {
+              await store.setSeatAttendance(ui.dateKey, ui.shift, seatId, 'club', note);
+            }
+            showToast(`${seat.name}: נוסף לחוג קבוע לכל יום ${DAY_NAMES_HE[weekday]} לתמיד`);
+          }
+          closeChildSheet();
+          return;
+        }
+
+        await store.setSeatAttendance(ui.dateKey, ui.shift, seatId, nextState, note);
         if (nextState === 'absent') {
           await triggerAbsenceAlertAfterMark({
             seat,
@@ -1959,7 +2013,7 @@ function bindEvents() {
             note,
           });
         }
-        showToast(`${seat?.name || ''}: ${statusLabelHe(nextState)}`);
+        showToast(`${seat.name || ''}: ${statusLabelHe(nextState)}`);
         closeChildSheet();
       } catch (err) {
         console.error(err);
@@ -1972,8 +2026,8 @@ function bindEvents() {
     if (!ui.activeChildSeatId) return;
     const seat = store.state.seats[ui.activeChildSeatId];
     const eff = getEffectiveStatus(seat, ui.dateKey, ui.shift);
-    if (eff.state === 'absent' && !store.state.user?.isLeaderOrAdmin) {
-      showToast('רק מנהל או מוביל יכולים לערוך סימון ״לא מגיע״');
+    if ((eff.state === 'absent' || eff.state === 'club') && !store.state.user?.isLeaderOrAdmin) {
+      showToast('רק מנהל או מוביל יכולים לערוך סימון ״לא מגיע״ או ״חוג״');
       return;
     }
     try {

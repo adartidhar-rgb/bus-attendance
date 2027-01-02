@@ -96,12 +96,12 @@ test('Snunit (א׳–ג׳) and Shahaf (ד׳–ו׳) split matches exact admin se
   assert.equal(getSeatHouse({ id: 'r8-ra', type: 'child', name: 'מרק' }), 'snunit');
 });
 
-test('Weekly clubs schedule counts match whiteboard photo exactly (Sun=7, Mon=6, Tue=0, Wed=7, Thu=5)', () => {
+test('Weekly clubs schedule counts include Shahaf + Snunit permanently (Sun=16, Mon=13, Tue=0, Wed=15, Thu=10)', () => {
   const seats = Object.values(createDefaultSeats()).filter((s) => s.type === 'child');
   const counts = [0, 1, 2, 3, 4].map(
     (d) => seats.filter((s) => s.clubDays.includes(d)).length
   );
-  assert.deepEqual(counts, [7, 6, 0, 7, 5]);
+  assert.deepEqual(counts, [16, 13, 0, 15, 10]);
 });
 
 /* 2. Shifts & Permissions */
@@ -260,7 +260,7 @@ test('firestore.rules enforces email_verified, Leader role, self-only staff rena
   assert.ok(rules.includes("get('email_verified', false) == true"));
   assert.ok(rules.includes("function isLeader()"));
   assert.ok(rules.includes("function isLeaderOrAdmin()"));
-  assert.ok(rules.includes("entry.state != 'absent' || isLeaderOrAdmin()"));
+  assert.ok(rules.includes("entry.state in ['arrived', 'pending'] || isLeaderOrAdmin()"));
   assert.ok(rules.includes("function isValidSelfStaffNameUpdate("));
   assert.ok(rules.includes("data.role in ['staff', 'leader']"));
   assert.ok(rules.includes("validHouses = ['', 'snunit', 'shahaf']"));

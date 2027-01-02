@@ -574,8 +574,8 @@ export class BusStore {
 
   /* ==================== WRITE OPERATIONS ==================== */
   async setSeatAttendance(dateKey, shift, seatId, nextState, note = '') {
-    if (nextState === 'absent' && !this.state.user?.isLeaderOrAdmin) {
-      throw new Error('רק מנהל או מוביל יכולים לסמן ״לא מגיע״');
+    if ((nextState === 'absent' || nextState === 'club') && !this.state.user?.isLeaderOrAdmin) {
+      throw new Error('רק מנהל או מוביל יכולים לסמן ״לא מגיע״ או ״חוג״');
     }
     const attKey = getAttendanceKey(dateKey, shift);
     const entry = {
