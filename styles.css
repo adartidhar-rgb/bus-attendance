@@ -133,16 +133,23 @@ button, input, select {
 
 .gate-error {
   margin: 14px 0 0;
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: 11px 13px;
+  border-radius: 11px;
   background: var(--red-bg);
+  border: 1.5px solid #fca5a5;
   color: var(--red-dark);
   font-size: 0.86rem;
-  font-weight: 500;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: right;
+}
+
+#google-redirect-btn {
+  margin-top: 10px;
 }
 
 .gate-footnote {
-  margin: 18px 0 0;
+  margin: 14px 0 0;
   font-size: 0.8rem;
   color: var(--ink-faint);
 }

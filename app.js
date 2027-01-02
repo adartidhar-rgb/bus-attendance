@@ -307,9 +307,10 @@ function showToast(msg) {
   els.toast.textContent = msg;
   els.toast.classList.remove('hidden');
   clearTimeout(toastTimer);
+  const duration = String(msg || '').length > 55 ? 4800 : 2400;
   toastTimer = setTimeout(() => {
     els.toast.classList.add('hidden');
-  }, 2400);
+  }, duration);
 }
 
 /* ==================== EFFECTIVE CHILD STATUS ==================== */
@@ -432,11 +433,14 @@ function render() {
   els.appShell.classList.toggle('hidden', authStatus !== 'authorized');
 
   if (authStatus === 'signed_out') {
+    const redirectBtn = $('google-redirect-btn');
     if (authError) {
       els.authError.textContent = authError;
       els.authError.classList.remove('hidden');
+      if (redirectBtn) redirectBtn.classList.remove('hidden');
     } else {
       els.authError.classList.add('hidden');
+      if (redirectBtn) redirectBtn.classList.add('hidden');
     }
     return;
   }
@@ -811,20 +815,26 @@ function renderEmailNotifToggles() {
   }
 
   const pushOn = Boolean(store.state.pushNotifications);
+  const pushMissingToken =
+    pushOn && store.state.mode === 'firebase' && (store.state.fcmTokens || []).length === 0;
   for (const btn of [els.schedPushToggle, els.accountPushToggle]) {
     if (!btn) continue;
     btn.classList.toggle('on', pushOn);
     btn.setAttribute('aria-checked', String(pushOn));
   }
   if (els.schedPushDesc) {
-    els.schedPushDesc.textContent = pushOn
-      ? 'פעיל — תקבל התראת Push לטלפון ב-19:00 לפני הסעת בוקר ובחמישי ב-16:00'
-      : 'כבוי — הדלק כדי לקבל תזכורת ישירות לטלפון מהאפליקציה';
+    els.schedPushDesc.textContent = pushMissingToken
+      ? '⚠️ המכשיר לא נרשם (ייתכן שחוסם פרסומות חוסם) — החרג את האתר, כבה והדלק שוב'
+      : pushOn
+        ? 'פעיל — תקבל התראת Push לטלפון ב-19:00 לפני הסעת בוקר ובחמישי ב-16:00'
+        : 'כבוי — הדלק כדי לקבל תזכורת ישירות לטלפון מהאפליקציה';
   }
   if (els.accountPushDesc) {
-    els.accountPushDesc.textContent = pushOn
-      ? 'פעיל — התראות ישירות לטלפון מהאפליקציה'
-      : 'כבוי — הדלק לתזכורות ישירות בטלפון';
+    els.accountPushDesc.textContent = pushMissingToken
+      ? '⚠️ המכשיר לא נרשם — בדוק חוסם פרסומות, כבה והדלק שוב'
+      : pushOn
+        ? 'פעיל — התראות ישירות לטלפון מהאפליקציה'
+        : 'כבוי — הדלק לתזכורות ישירות בטלפון';
   }
 }
 
@@ -1782,6 +1792,7 @@ function closeSeatEditor() {
 /* ==================== EVENT BINDINGS ==================== */
 function bindEvents() {
   $('google-signin-btn').addEventListener('click', () => store.signInWithGoogle());
+  $('google-redirect-btn')?.addEventListener('click', () => store.signInWithGoogleRedirect());
   $('pending-signout-btn').addEventListener('click', () => store.signOut());
 
   els.demoRoleToggle.addEventListener('click', () => {
@@ -2345,6 +2356,10 @@ function bindEvents() {
           showToast('הדפדפן אינו תומך בהתראות Push (באייפון יש להתקין למסך הבית)');
         } else if (res?.reason === 'denied') {
           showToast('הרשאת ההתראות נחסמה במכשיר — אפשר בהגדרות הדפדפן');
+        } else if (res?.reason === 'blocked_or_failed') {
+          showToast(
+            'לא ניתן להפעיל התראות — חוסם פרסומות חוסם את שירות ההתראות של Google. החרג את האתר ונסה שוב.'
+          );
         } else {
           showToast('לא ניתן היה להפעיל התראות Push');
         }

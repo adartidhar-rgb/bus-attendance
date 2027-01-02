@@ -208,40 +208,102 @@ export class BusStore {
 
       this.fb = { app, auth, db, authMod, fsMod };
 
+      let redirectAttempted = false;
       try {
-        await authMod.getRedirectResult(auth);
+        const ts = Number(sessionStorage.getItem('bus_auth_redirect_ts') || '0');
+        if (ts && Date.now() - ts < 2 * 60 * 1000) {
+          redirectAttempted = true;
+        }
+        sessionStorage.removeItem('bus_auth_redirect_ts');
+      } catch {}
+
+      try {
+        const redirRes = await authMod.getRedirectResult(auth);
+        if (redirRes?.user) {
+          redirectAttempted = false;
+        }
       } catch (err) {
         this.state.authError = this.formatAuthError(err);
+        redirectAttempted = false;
       }
 
       authMod.onAuthStateChanged(auth, (fbUser) => {
+        if (!fbUser && redirectAttempted && !this.state.authError) {
+          redirectAttempted = false;
+          this.state.authError =
+            'הכניסה נחסמה בדרך חזרה מ-Google — חוסם פרסומות או חסימת עוגיות (כמו AdGuard / Brave / Samsung) מונעים השלמת התחברות. יש להחריג את האתר בחוסם הפרסומות או לפתוח ב-Chrome / Safari רגיל.';
+        }
         this.handleFirebaseAuthChange(fbUser);
       });
     } catch (err) {
-      console.error('Firebase initialization failed, falling back to local mode:', err);
-      this.mode = 'local';
-      this.state.mode = 'local';
-      this.initLocal();
+      console.error('Firebase initialization failed (possibly blocked by ad-blocker):', err);
+      this.state.ready = true;
+      this.state.authStatus = 'signed_out';
+      this.state.authError =
+        'לא ניתן להתחבר לשרת Google/Firebase — נראה שחוסם פרסומות או סינון רשת חוסמים את הכניסה. יש להחריג את האתר בחוסם הפרסומות או לפתוח ב-Chrome / Safari ולרענן.';
+      this.emit();
     }
   }
 
   async signInWithGoogle() {
-    if (this.mode !== 'firebase' || !this.fb) return;
+    if (this.mode !== 'firebase') return;
+    if (!this.fb) {
+      this.state.authError =
+        'שירות ההתחברות של Google נחסם בטעינה — יש לכבות את חוסם הפרסומות לאתר הזה ולרענן את הדף.';
+      this.emit();
+      return;
+    }
     const { auth, authMod } = this.fb;
     const provider = new authMod.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     this.state.authError = '';
     this.emit();
 
+    let settled = false;
+    const watchdog = setTimeout(() => {
+      if (!settled && this.state.authStatus === 'signed_out' && !this.state.authError) {
+        this.state.authError =
+          'חלון הכניסה של Google לא נפתח או נחסם — ייתכן שחוסם פרסומות/חלונות קופצים חוסם אותו. כבה את חוסם הפרסומות לאתר זה או לחץ על ״כניסה ישירה (ללא חלון קופץ)״ למטה.';
+        this.emit();
+      }
+    }, 6000);
+
     try {
       await authMod.signInWithPopup(auth, provider);
+      settled = true;
+      clearTimeout(watchdog);
     } catch (err) {
+      settled = true;
+      clearTimeout(watchdog);
       if (err?.code === 'auth/popup-blocked' || err?.code === 'auth/cancelled-popup-request') {
-        await authMod.signInWithRedirect(auth, provider);
+        this.state.authError = 'חלון הכניסה נחסם ע״י הדפדפן או חוסם הפרסומות — מעביר לכניסה ישירה...';
+        this.emit();
+        await this.signInWithGoogleRedirect();
       } else {
         this.state.authError = this.formatAuthError(err);
         this.emit();
       }
+    }
+  }
+
+  async signInWithGoogleRedirect() {
+    if (this.mode !== 'firebase' || !this.fb) {
+      this.state.authError =
+        'שירות ההתחברות של Google נחסם — יש להחריג את האתר בחוסם הפרסומות ולרענן.';
+      this.emit();
+      return;
+    }
+    const { auth, authMod } = this.fb;
+    const provider = new authMod.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    try {
+      try {
+        sessionStorage.setItem('bus_auth_redirect_ts', String(Date.now()));
+      } catch {}
+      await authMod.signInWithRedirect(auth, provider);
+    } catch (err) {
+      this.state.authError = this.formatAuthError(err);
+      this.emit();
     }
   }
 
@@ -261,9 +323,16 @@ export class BusStore {
       return 'הדומיין עדיין לא מאושר ב-Firebase. הוסף אותו ב-Authentication → Settings → Authorized domains.';
     }
     if (code === 'auth/popup-closed-by-user') {
-      return 'חלון ההתחברות נסגר לפני השלמת הכניסה.';
+      return 'חלון הכניסה נסגר או נחסם ע״י חוסם פרסומות לפני סיום ההתחברות. החרג את האתר בחוסם הפרסומות או נסה ״כניסה ישירה (ללא חלון קופץ)״.';
     }
-    return 'שגיאת התחברות ל-Google. נסה שוב.';
+    if (
+      code === 'auth/network-request-failed' ||
+      code === 'auth/internal-error' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      return 'הכניסה ל-Google נחסמה — ייתכן שחוסם פרסומות (כמו AdGuard / Brave / Samsung) או חסימת עוגיות מפריעים. החרג את האתר בחוסם הפרסומות או פתח ב-Chrome / Safari.';
+    }
+    return `שגיאת התחברות ל-Google (${code || 'חסום'}). אם מופעל חוסם פרסומות — החרג את האתר ונסה שוב.`;
   }
 
   async handleFirebaseAuthChange(fbUser) {
@@ -280,6 +349,8 @@ export class BusStore {
       this.emit();
       return;
     }
+
+    this.state.authError = '';
 
     const email = normalizeEmail(fbUser.email);
     const admin = isAdminEmail(email);
@@ -758,6 +829,7 @@ export class BusStore {
 
     let nextTokens = [...(this.state.fcmTokens || [])];
     let tokenRegistered = false;
+    let fcmError = '';
 
     if (this.mode === 'firebase' && this.fb && isPushConfigured() && 'serviceWorker' in navigator) {
       try {
@@ -765,20 +837,26 @@ export class BusStore {
           'https://www.gstatic.com/firebasejs/11.6.0/firebase-messaging.js'
         );
         const supported = await msgMod.isSupported();
-        if (supported) {
-          const messaging = msgMod.getMessaging(this.fb.app);
-          const reg = await navigator.serviceWorker.ready;
-          const token = await msgMod.getToken(messaging, {
-            vapidKey: fcmVapidKey,
-            serviceWorkerRegistration: reg,
-          });
-          if (token && !nextTokens.includes(token)) {
-            nextTokens = [...nextTokens, token].slice(-5);
-          }
-          tokenRegistered = Boolean(token);
+        if (!supported) {
+          return { ok: false, reason: 'unsupported' };
         }
+        const messaging = msgMod.getMessaging(this.fb.app);
+        const reg = await navigator.serviceWorker.ready;
+        const token = await msgMod.getToken(messaging, {
+          vapidKey: fcmVapidKey,
+          serviceWorkerRegistration: reg,
+        });
+        if (token && !nextTokens.includes(token)) {
+          nextTokens = [...nextTokens, token].slice(-5);
+        }
+        tokenRegistered = Boolean(token);
       } catch (err) {
-        console.warn('FCM token registration warning:', err);
+        console.warn('FCM token registration failed (possibly blocked by ad-blocker):', err);
+        fcmError = err?.message || err?.code || '';
+      }
+
+      if (!tokenRegistered) {
+        return { ok: false, reason: 'blocked_or_failed', detail: fcmError };
       }
     }
 
