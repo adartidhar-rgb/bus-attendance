@@ -12,6 +12,10 @@ const LOCAL_KEYS = {
   schedules: 'bus_app_schedules_v1',
   userPrefs: 'bus_app_user_prefs_v1',
   alerts: 'bus_app_alerts_v1',
+  vacConfig: 'bus_app_vac_config_v1',
+  vacRoster: 'bus_app_vac_roster_v1',
+  vacAttendance: 'bus_app_vac_attendance_v1',
+  vacPlan: 'bus_app_vac_plan_v1',
   staff: 'bus_app_staff_v1',
   requests: 'bus_app_requests_v1',
   demoRole: 'bus_app_demo_role_v1',
@@ -47,6 +51,10 @@ export class BusStore {
     this.attendanceUnsub = null;
     this.scheduleUnsub = null;
     this.busScheduleUnsub = null;
+    this.vacRosterUnsub = null;
+    this.vacAttUnsub = null;
+    this.vacPlanUnsub = null;
+    this.activeVacSubId = '';
     this.staffCheckUnsub = null;
 
     this.fb = null; // Loaded Firebase modules when in firebase mode
@@ -70,6 +78,10 @@ export class BusStore {
       attendanceByKey: {}, // { [attendanceKey]: { [seatId]: { state, note, updatedBy, updatedByEmail, updatedAt } } }
       schedulesByWeek: {}, // { [weekId]: { [cellKey]: { people: [{name, email}], cancelled: bool } } }
       absenceAlerts: [], // [{ id, seatId, childName, targetHouse, targetEmails, shift, dateKey, endDateKey, note, createdBy, createdByEmail, createdAt }]
+      vacationConfig: null, // { active, id, name, startDate, endDate, dates, summaryEmailSentAt, updatedAt, updatedBy }
+      vacationRosterByDate: {}, // { [dateKey]: { dateKey, vacationId, shahaf: [{name, email}], snunit: [{name, email}] } }
+      vacationAttendanceByDate: {}, // { [dateKey]: { [seatId]: { state, note, reminderTime, updatedBy, updatedByEmail, updatedAt } } }
+      vacationPlanByDate: {}, // { [dateKey]: { [itemId]: { id, type, time, title, details, house, assignee, done, updatedBy, updatedByEmail, updatedAt } } }
       schedulePermissionError: false,
       approvedStaff: [], // [{ email, name, house, role, approved, addedAt }]
       accessRequests: [], // [{ email, name, photoURL, requestedAt }]
@@ -107,6 +119,10 @@ export class BusStore {
     this.state.attendanceByKey = this.readLocal(LOCAL_KEYS.attendance) || {};
     this.state.schedulesByWeek = this.readLocal(LOCAL_KEYS.schedules) || {};
     this.state.absenceAlerts = this.readLocal(LOCAL_KEYS.alerts) || [];
+    this.state.vacationConfig = this.readLocal(LOCAL_KEYS.vacConfig) || null;
+    this.state.vacationRosterByDate = this.readLocal(LOCAL_KEYS.vacRoster) || {};
+    this.state.vacationAttendanceByDate = this.readLocal(LOCAL_KEYS.vacAttendance) || {};
+    this.state.vacationPlanByDate = this.readLocal(LOCAL_KEYS.vacPlan) || {};
     this.state.approvedStaff = this.readLocal(LOCAL_KEYS.staff) || [
       { email: 'gil@gmail.com', name: 'גיל', house: 'shahaf', role: 'staff', approved: true, addedAt: Date.now() },
       { email: 'sahar@gmail.com', name: 'סהר', house: 'snunit', role: 'leader', approved: true, addedAt: Date.now() },
@@ -543,6 +559,118 @@ export class BusStore {
       }
     );
     this.unsubscribers.push(unsubAlerts);
+
+    // 7. Real-time Vacation Mode config listener (automatically wires roster & attendance for active vacationId)
+    const vacCfgRef = fsMod.doc(db, 'config', 'vacationConfig');
+    const unsubVacCfg = fsMod.onSnapshot(
+      vacCfgRef,
+      (snap) => {
+        const cfg = snap.exists() ? snap.data() : null;
+        this.state.vacationConfig = cfg;
+        this.subscribeVacationData(cfg?.active && cfg?.id ? cfg.id : '');
+        this.emit();
+      },
+      (err) => {
+        console.warn('Vacation config listener warning:', err?.code || err);
+      }
+    );
+    this.unsubscribers.push(unsubVacCfg);
+  }
+
+  subscribeVacationData(vacationId) {
+    const cleanId = String(vacationId || '').trim();
+    if (cleanId === this.activeVacSubId) return;
+    this.activeVacSubId = cleanId;
+
+    for (const key of ['vacRosterUnsub', 'vacAttUnsub', 'vacPlanUnsub']) {
+      if (this[key]) {
+        try {
+          this[key]();
+        } catch {}
+        this[key] = null;
+      }
+    }
+
+    if (!cleanId || this.mode !== 'firebase' || !this.fb || this.state.authStatus !== 'authorized') {
+      if (!cleanId) {
+        this.state.vacationRosterByDate = {};
+        this.state.vacationAttendanceByDate = {};
+        this.state.vacationPlanByDate = {};
+        this.emit();
+      }
+      return;
+    }
+
+    const { db, fsMod } = this.fb;
+
+    const rosterQuery = fsMod.query(
+      fsMod.collection(db, 'vacationRosterDays'),
+      fsMod.where('vacationId', '==', cleanId)
+    );
+    this.vacRosterUnsub = fsMod.onSnapshot(
+      rosterQuery,
+      (snap) => {
+        const next = {};
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const dk = d.dateKey || docSnap.id;
+          next[dk] = {
+            docId: docSnap.id,
+            dateKey: dk,
+            vacationId: d.vacationId || cleanId,
+            shahaf: Array.isArray(d.shahaf) ? d.shahaf : [],
+            snunit: Array.isArray(d.snunit) ? d.snunit : [],
+            updatedAt: d.updatedAt || 0,
+            updatedBy: d.updatedBy || '',
+          };
+        });
+        this.state.vacationRosterByDate = next;
+        this.emit();
+      },
+      (err) => console.warn('Vacation roster listener warning:', err?.code || err)
+    );
+
+    const attQuery = fsMod.query(
+      fsMod.collection(db, 'vacationAttendance'),
+      fsMod.where('vacationId', '==', cleanId)
+    );
+    this.vacAttUnsub = fsMod.onSnapshot(
+      attQuery,
+      { includeMetadataChanges: true },
+      (snap) => {
+        const next = {};
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          const dk = d.dateKey || docSnap.id;
+          next[dk] = d?.statuses || {};
+        });
+        this.state.vacationAttendanceByDate = next;
+        this.state.hasPendingSync = Boolean(snap.metadata?.hasPendingWrites);
+        this.emit();
+      },
+      (err) => console.warn('Vacation attendance listener warning:', err?.code || err)
+    );
+
+    const planQuery = fsMod.query(
+      fsMod.collection(db, 'vacationSchedule'),
+      fsMod.where('vacationId', '==', cleanId)
+    );
+    this.vacPlanUnsub = fsMod.onSnapshot(
+      planQuery,
+      { includeMetadataChanges: true },
+      (snap) => {
+        const next = {};
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          if (!d || !d.dateKey || !d.id) return;
+          if (!next[d.dateKey]) next[d.dateKey] = {};
+          next[d.dateKey][d.id] = { ...d, docId: docSnap.id };
+        });
+        this.state.vacationPlanByDate = next;
+        this.emit();
+      },
+      (err) => console.warn('Vacation schedule listener warning:', err?.code || err)
+    );
   }
 
   subscribeAttendance(dateKey, shift = 'afternoon') {
@@ -633,7 +761,15 @@ export class BusStore {
       } catch {}
     }
     this.unsubscribers = [];
-    for (const key of ['attendanceUnsub', 'scheduleUnsub', 'busScheduleUnsub']) {
+    this.activeVacSubId = '';
+    for (const key of [
+      'attendanceUnsub',
+      'scheduleUnsub',
+      'busScheduleUnsub',
+      'vacRosterUnsub',
+      'vacAttUnsub',
+      'vacPlanUnsub',
+    ]) {
       if (this[key]) {
         try {
           this[key]();
@@ -1207,6 +1343,292 @@ export class BusStore {
       this.state.approvedStaff = this.state.approvedStaff.filter((s) => s.email !== clean);
       this.writeLocal(LOCAL_KEYS.staff, this.state.approvedStaff);
       this.emit();
+    }
+  }
+
+  /* ==================== VACATION MODE OPERATIONS ==================== */
+  async saveVacationConfig({ active, id, name, startDate, endDate, dates }) {
+    if (!this.state.user?.isLeaderOrAdmin) {
+      throw new Error('רק מנהל או מוביל יכולים להגדיר ימי חופש');
+    }
+    const cleanDates = Array.from(
+      new Set((Array.isArray(dates) ? dates : []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
+    )
+      .sort()
+      .slice(0, 31);
+    const cleanId = String(id || (startDate ? `vac_${startDate}` : '')).trim().slice(0, 40);
+    const payload = {
+      active: Boolean(active),
+      id: cleanId,
+      name: String(name || 'ימי חופש').trim().slice(0, 80),
+      startDate: /^\d{4}-\d{2}-\d{2}$/.test(startDate || '') ? startDate : '',
+      endDate: /^\d{4}-\d{2}-\d{2}$/.test(endDate || '') ? endDate : '',
+      dates: cleanDates,
+      updatedAt: Date.now(),
+      updatedBy: normalizeEmail(this.state.user.email),
+    };
+
+    const prevId = this.state.vacationConfig?.id || '';
+    this.state.vacationConfig = payload;
+    if (prevId && prevId !== cleanId) {
+      this.state.vacationRosterByDate = {};
+      this.state.vacationAttendanceByDate = {};
+      this.state.vacationPlanByDate = {};
+    }
+    this.emit();
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      await fsMod.setDoc(fsMod.doc(db, 'config', 'vacationConfig'), payload);
+      this.subscribeVacationData(payload.active && payload.id ? payload.id : '');
+    } else {
+      this.writeLocal(LOCAL_KEYS.vacConfig, payload);
+      if (prevId && prevId !== cleanId) {
+        this.writeLocal(LOCAL_KEYS.vacRoster, {});
+        this.writeLocal(LOCAL_KEYS.vacAttendance, {});
+        this.writeLocal(LOCAL_KEYS.vacPlan, {});
+      }
+    }
+    return payload;
+  }
+
+  async clearVacationRosterOnly() {
+    if (!this.state.user?.isLeaderOrAdmin) return;
+    const vacId = this.state.vacationConfig?.id || '';
+    const entries = Object.entries(this.state.vacationRosterByDate || {});
+    this.state.vacationRosterByDate = {};
+    this.emit();
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      for (const [dateKey, rec] of entries) {
+        const docId = rec?.docId || (vacId ? `${vacId}_${dateKey}` : dateKey);
+        try {
+          await fsMod.deleteDoc(fsMod.doc(db, 'vacationRosterDays', docId));
+        } catch {}
+      }
+    } else {
+      this.writeLocal(LOCAL_KEYS.vacRoster, {});
+    }
+  }
+
+  async clearAllVacationData() {
+    if (!this.state.user?.isAdmin) {
+      throw new Error('רק מנהל יכול לאפס את כל נתוני החופש');
+    }
+    const vacId = this.state.vacationConfig?.id || '';
+    const rosterEntries = Object.entries(this.state.vacationRosterByDate || {});
+    const attDates = Object.keys(this.state.vacationAttendanceByDate || {});
+    const planDocIds = [];
+    for (const [dk, itemsMap] of Object.entries(this.state.vacationPlanByDate || {})) {
+      for (const [iid, item] of Object.entries(itemsMap || {})) {
+        planDocIds.push(item?.docId || (vacId ? `${vacId}_${dk}_${iid}` : `${dk}_${iid}`));
+      }
+    }
+
+    const resetCfg = {
+      active: false,
+      id: '',
+      name: '',
+      startDate: '',
+      endDate: '',
+      dates: [],
+      updatedAt: Date.now(),
+      updatedBy: normalizeEmail(this.state.user.email),
+    };
+
+    this.state.vacationConfig = resetCfg;
+    this.state.vacationRosterByDate = {};
+    this.state.vacationAttendanceByDate = {};
+    this.state.vacationPlanByDate = {};
+    this.emit();
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      await fsMod.setDoc(fsMod.doc(db, 'config', 'vacationConfig'), resetCfg);
+      for (const [dateKey, rec] of rosterEntries) {
+        const docId = rec?.docId || (vacId ? `${vacId}_${dateKey}` : dateKey);
+        try {
+          await fsMod.deleteDoc(fsMod.doc(db, 'vacationRosterDays', docId));
+        } catch {}
+      }
+      for (const dateKey of attDates) {
+        const docId = vacId ? `${vacId}_${dateKey}` : dateKey;
+        try {
+          await fsMod.deleteDoc(fsMod.doc(db, 'vacationAttendance', docId));
+        } catch {}
+      }
+      for (const docId of planDocIds) {
+        try {
+          await fsMod.deleteDoc(fsMod.doc(db, 'vacationSchedule', docId));
+        } catch {}
+      }
+      this.subscribeVacationData('');
+    } else {
+      this.writeLocal(LOCAL_KEYS.vacConfig, resetCfg);
+      this.writeLocal(LOCAL_KEYS.vacRoster, {});
+      this.writeLocal(LOCAL_KEYS.vacAttendance, {});
+      this.writeLocal(LOCAL_KEYS.vacPlan, {});
+    }
+  }
+
+  async setVacationRosterDay(vacationId, dateKey, shahafPeople, snunitPeople) {
+    const cleanId = String(vacationId || this.state.vacationConfig?.id || '').trim().slice(0, 40);
+    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(cleanId) || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey || '')) return;
+
+    const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const cleanList = (arr) =>
+      (Array.isArray(arr) ? arr : [])
+        .map((p) => ({
+          name: String(p?.name || '').trim().slice(0, 100),
+          email: normalizeEmail(p?.email || ''),
+        }))
+        .filter((p) => p.name && emailRe.test(p.email))
+        .slice(0, 10);
+
+    const docId = `${cleanId}_${dateKey}`;
+    const payload = {
+      dateKey,
+      vacationId: cleanId,
+      shahaf: cleanList(shahafPeople),
+      snunit: cleanList(snunitPeople),
+      updatedAt: Date.now(),
+      updatedBy: String(this.state.user?.displayName || this.state.user?.email || 'צוות').slice(0, 100),
+      updatedByEmail: normalizeEmail(this.state.user?.email || ''),
+    };
+
+    this.state.vacationRosterByDate[dateKey] = { docId, ...payload };
+    this.emit();
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      await fsMod.setDoc(fsMod.doc(db, 'vacationRosterDays', docId), payload);
+    } else {
+      this.writeLocal(LOCAL_KEYS.vacRoster, this.state.vacationRosterByDate);
+    }
+  }
+
+  async setVacationAttendance(dateKey, vacationId, seatId, nextState, note = '', reminderTime = '') {
+    const cleanId = String(vacationId || this.state.vacationConfig?.id || '').trim().slice(0, 40);
+    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(cleanId) || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey || '') || !seatId) return;
+    const validState = ['arrived', 'absent', 'vacation', 'pending'].includes(nextState)
+      ? nextState
+      : 'pending';
+    const cleanTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(reminderTime || '').trim())
+      ? String(reminderTime).trim()
+      : '';
+
+    const docId = `${cleanId}_${dateKey}`;
+    const entry = {
+      state: validState,
+      note: String(note || '').trim().slice(0, 300),
+      reminderTime: cleanTime,
+      updatedBy: String(this.state.user?.displayName || 'צוות').trim().slice(0, 100),
+      updatedByEmail: normalizeEmail(this.state.user?.email || ''),
+      updatedAt: Date.now(),
+    };
+
+    if (!this.state.vacationAttendanceByDate[dateKey]) {
+      this.state.vacationAttendanceByDate[dateKey] = {};
+    }
+    this.state.vacationAttendanceByDate[dateKey][seatId] = entry;
+    this.emit();
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      await fsMod.setDoc(
+        fsMod.doc(db, 'vacationAttendance', docId),
+        {
+          dateKey,
+          vacationId: cleanId,
+          statuses: { [seatId]: entry },
+          updatedAt: Date.now(),
+        },
+        { merge: true }
+      );
+    } else {
+      this.writeLocal(LOCAL_KEYS.vacAttendance, this.state.vacationAttendanceByDate);
+    }
+  }
+
+  async upsertVacationPlanItem(dateKey, vacationId, item) {
+    const cleanId = String(vacationId || this.state.vacationConfig?.id || '').trim().slice(0, 40);
+    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(cleanId) || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey || '')) return;
+
+    const title = String(item?.title || '').trim().slice(0, 120);
+    if (!title) {
+      throw new Error('נא להזין כותרת לפעילות או למשימה');
+    }
+
+    const existingMap = this.state.vacationPlanByDate[dateKey] || {};
+    const rawItemId = String(item?.id || '').trim();
+    const itemId = /^[A-Za-z0-9_-]{1,40}$/.test(rawItemId)
+      ? rawItemId
+      : `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+    if (!existingMap[itemId] && Object.keys(existingMap).length >= 30) {
+      throw new Error('ניתן להוסיף עד 30 פריטים בלו״ז ליום אחד');
+    }
+
+    const cleanTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(item?.time || '').trim())
+      ? String(item.time).trim()
+      : '';
+    const house = ['all', 'shahaf', 'snunit'].includes(item?.house) ? item.house : 'all';
+
+    const docId = `${cleanId}_${dateKey}_${itemId}`;
+    const payload = {
+      id: itemId,
+      vacationId: cleanId,
+      dateKey,
+      type: item?.type === 'task' ? 'task' : 'activity',
+      time: cleanTime,
+      title,
+      details: String(item?.details || '').trim().slice(0, 240),
+      house,
+      assignee: String(item?.assignee || '').trim().slice(0, 80),
+      done: Boolean(item?.done),
+      updatedBy: String(this.state.user?.displayName || 'צוות').trim().slice(0, 100),
+      updatedByEmail: normalizeEmail(this.state.user?.email || ''),
+      updatedAt: Date.now(),
+    };
+
+    if (!this.state.vacationPlanByDate[dateKey]) {
+      this.state.vacationPlanByDate[dateKey] = {};
+    }
+    this.state.vacationPlanByDate[dateKey][itemId] = { ...payload, docId };
+    this.emit();
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      await fsMod.setDoc(fsMod.doc(db, 'vacationSchedule', docId), payload);
+    } else {
+      this.writeLocal(LOCAL_KEYS.vacPlan, this.state.vacationPlanByDate);
+    }
+    return payload;
+  }
+
+  async deleteVacationPlanItem(dateKey, vacationId, itemId) {
+    const cleanId = String(vacationId || this.state.vacationConfig?.id || '').trim().slice(0, 40);
+    if (
+      !/^[a-zA-Z0-9_-]{1,40}$/.test(cleanId) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(dateKey || '') ||
+      !/^[A-Za-z0-9_-]{1,40}$/.test(String(itemId || ''))
+    ) {
+      return;
+    }
+
+    const existing = this.state.vacationPlanByDate[dateKey]?.[itemId];
+    const docId = existing?.docId || `${cleanId}_${dateKey}_${itemId}`;
+    if (existing) {
+      delete this.state.vacationPlanByDate[dateKey][itemId];
+      this.emit();
+    }
+
+    if (this.mode === 'firebase' && this.fb) {
+      const { db, fsMod } = this.fb;
+      await fsMod.deleteDoc(fsMod.doc(db, 'vacationSchedule', docId));
+    } else {
+      this.writeLocal(LOCAL_KEYS.vacPlan, this.state.vacationPlanByDate);
     }
   }
 }

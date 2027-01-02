@@ -27,6 +27,19 @@ import {
   extractAlertIdFromEvent,
   resolveAlertRecipientEmails,
 } from '../functions/lib/absence-push.mjs';
+import {
+  buildVacationDates,
+  computeVacationAnalytics,
+  findDueTimedReminders,
+  formatVacationSummaryText,
+  getVacationLifecycle,
+  sortVacationPlanItems,
+  subtractMinutesHHMM,
+} from '../vacation-data.js';
+import {
+  isMorning0945Window,
+  resolveWorkingEmailsForHouse,
+} from '../scripts/vacation-reminders.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -420,6 +433,116 @@ test('sendAbsencePush resolves exact recipients (excluding sender) and builds va
   assert.equal(payload.data.tag, 'bus-absence-a123');
   assert.equal(payload.webpush.notification.tag, 'bus-absence-a123');
   assert.ok(payload.webpush.notification.icon.endsWith('/icons/icon-192.png'));
+});
+
+test('Vacation dates generator builds Sun-Thu working days and lifecycle handles active, 5-day post_summary, and expired', () => {
+  // Sun 2027-04-11 to Sun 2027-04-18 -> excludes Fri 16 & Sat 17 -> 6 working days
+  const dates = buildVacationDates('2027-04-11', '2027-04-18', false);
+  assert.deepEqual(dates, [
+    '2027-04-11',
+    '2027-04-12',
+    '2027-04-13',
+    '2027-04-14',
+    '2027-04-15',
+    '2027-04-18',
+  ]);
+
+  const cfg = { active: true, id: 'vac_pesach', name: 'חופשת פסח', startDate: '2027-04-11', endDate: '2027-04-15', dates: dates.slice(0, 5) };
+  assert.equal(getVacationLifecycle(cfg, '2027-04-10').phase, 'upcoming');
+  assert.equal(getVacationLifecycle(cfg, '2027-04-11').phase, 'active');
+  assert.equal(getVacationLifecycle(cfg, '2027-04-15').phase, 'active');
+  assert.equal(getVacationLifecycle(cfg, '2027-04-16').phase, 'post_summary');
+  assert.equal(getVacationLifecycle(cfg, '2027-04-20').phase, 'post_summary');
+  assert.equal(getVacationLifecycle(cfg, '2027-04-21').phase, 'expired');
+});
+
+test('Vacation timed reminders fire 10 minutes before reminderTime and skip absent/vacation children', () => {
+  assert.equal(subtractMinutesHHMM('14:00', 10), '13:50');
+  assert.equal(subtractMinutesHHMM('09:05', 10), '08:55');
+
+  const seats = createDefaultSeats();
+  const statuses = {
+    'r8-lw': { state: 'arrived', note: 'הולכת הביתה ב-14:00', reminderTime: '14:00' }, // הילה (shahaf)
+    'r2-lw': { state: 'absent', note: 'חולה', reminderTime: '14:00' }, // skipped because absent
+    'r3-lw': { state: 'arrived', note: 'יוצא ב-12:30', reminderTime: '12:30' }, // not due at 13:50
+  };
+  const dueAt1350 = findDueTimedReminders(statuses, seats, '13:50', 10, 12);
+  assert.equal(dueAt1350.length, 1);
+  assert.equal(dueAt1350[0].childName, 'הילה');
+  assert.equal(dueAt1350[0].house, 'shahaf');
+  assert.equal(dueAt1350[0].triggerTime, '13:50');
+
+  assert.equal(isMorning0945Window('09:45', 15), true);
+  assert.equal(isMorning0945Window('09:55', 15), true);
+  assert.equal(isMorning0945Window('09:40', 15), false);
+  assert.equal(isMorning0945Window('10:05', 15), false);
+
+  const shahafWorkers = resolveWorkingEmailsForHouse(
+    { shahaf: [{ name: 'גיל', email: 'gil@gmail.com' }], snunit: [{ name: 'מאיר', email: 'meir@gmail.com' }] },
+    'shahaf',
+    []
+  );
+  assert.deepEqual(shahafWorkers, ['gil@gmail.com']);
+});
+
+test('Vacation analytics calculates overall rate, house split, per-day bars, never-arrived, and summary text', () => {
+  const seats = createDefaultSeats();
+  const dates = ['2027-04-11', '2027-04-12'];
+  const att = {
+    '2027-04-11': {
+      'r8-lw': { state: 'arrived', note: '', reminderTime: '' },
+      'r2-lw': { state: 'absent', note: 'חולה', reminderTime: '' },
+    },
+    '2027-04-12': {
+      'r8-lw': { state: 'arrived', note: '', reminderTime: '' },
+      'r2-lw': { state: 'vacation', note: 'חו״ל', reminderTime: '' },
+    },
+  };
+  const an = computeVacationAnalytics(seats, dates, att, 'all');
+  assert.equal(an.totalChildren, 47);
+  assert.equal(an.totalDays, 2);
+  assert.equal(an.totalArrived, 2);
+  assert.equal(an.totalAbsent, 1);
+  assert.equal(an.totalVacation, 1);
+  assert.equal(an.fullAttendance.length, 1);
+  assert.equal(an.fullAttendance[0].name, 'הילה');
+  assert.equal(an.byDay.length, 2);
+
+  const text = formatVacationSummaryText({ name: 'חופשת פסח', startDate: '2027-04-11', endDate: '2027-04-12' }, an);
+  assert.ok(text.includes('חופשת פסח'));
+  assert.ok(text.includes('שחף'));
+  assert.ok(text.includes('סנונית'));
+});
+
+test('Vacation daily schedule sorts activities/tasks by time (undated last) and filters by house + all', () => {
+  const items = {
+    a1: { id: 'a1', type: 'activity', time: '12:30', title: 'ארוחת צהריים', house: 'all', updatedAt: 10 },
+    a2: { id: 'a2', type: 'activity', time: '09:00', title: 'ארוחת בוקר', house: 'all', updatedAt: 20 },
+    t1: { id: 't1', type: 'task', time: '', title: 'להכין חומרים ליצירה', house: 'shahaf', updatedAt: 5 },
+    t2: { id: 't2', type: 'activity', time: '10:30', title: 'משחקי מים', house: 'snunit', updatedAt: 15 },
+  };
+  const shahafList = sortVacationPlanItems(items, 'shahaf');
+  assert.deepEqual(
+    shahafList.map((i) => i.id),
+    ['a2', 'a1', 't1']
+  );
+  const snunitList = sortVacationPlanItems(items, 'snunit');
+  assert.deepEqual(
+    snunitList.map((i) => i.id),
+    ['a2', 't2', 'a1']
+  );
+});
+
+test('firestore.rules secures /config/vacationConfig, /vacationRosterDays, /vacationAttendance, and /vacationSchedule', () => {
+  const rules = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+  assert.ok(/match \/config\/vacationConfig[\s\S]*allow create, update: if isLeaderOrAdmin\(\)/.test(rules));
+  assert.ok(/match \/vacationRosterDays\/\{docId\}[\s\S]*isValidVacationRosterUpdate/.test(rules));
+  assert.ok(/match \/vacationAttendance\/\{docId\}[\s\S]*isValidVacationAttendanceUpdate/.test(rules));
+  assert.ok(/match \/vacationSchedule\/\{docId\}[\s\S]*isValidVacationScheduleUpdate/.test(rules));
+  assert.ok(rules.includes('isActiveVacationDate(data.vacationId, data.dateKey)'));
+  assert.ok(rules.includes("entry.state in ['arrived', 'absent', 'vacation', 'pending']"));
+  assert.ok(rules.includes('reminderTime'));
+  assert.ok(rules.includes("data.type in ['activity', 'task']"));
 });
 
 test('firebase-config.js points to live project nirim-bus-7e96a with live Web Push VAPID key', () => {

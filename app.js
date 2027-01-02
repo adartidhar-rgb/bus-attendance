@@ -15,6 +15,7 @@ import {
   shouldReceiveAbsenceAlert,
 } from './data.js';
 import { BusStore, getAttendanceKey, normalizeEmail } from './store.js';
+import { createVacationController } from './vacation-ui.js';
 
 const COL_LABELS = {
   lw: 'שמאל חלון',
@@ -26,6 +27,7 @@ const COL_LABELS = {
 
 const APP_PUBLIC_URL = 'https://adartidhar-rgb.github.io/bus-attendance/';
 const FIT_MODE_KEY = 'bus_app_fit_mode_v1';
+const APP_MODE_KEY = 'bus_app_mode_v1';
 const DISMISSED_ALERTS_KEY = 'bus_app_dismissed_alerts_v1';
 
 const appBootTime = Date.now();
@@ -136,6 +138,15 @@ const initialScheduleWeek =
     : getWeekSundayKey(initialDate);
 
 const ui = {
+  appMode: (() => {
+    if (window.location.hash === '#vacation') return 'vacation';
+    try {
+      return localStorage.getItem(APP_MODE_KEY) === 'vacation' ? 'vacation' : 'bus';
+    } catch {
+      return 'bus';
+    }
+  })(), // 'bus' | 'vacation'
+  vacTab: 'vac-attendance', // 'vac-attendance' | 'vac-roster' | 'vac-analytics' | 'team'
   activeTab: initialHashTab, // 'bus' | 'clubs' | 'schedule' | 'team'
   dateKey: initialDate,
   shift: getDefaultShiftIsrael(), // 'morning' | 'afternoon'
@@ -497,16 +508,46 @@ function render() {
   els.pendingCountBadge.textContent = String(reqCount);
   els.pendingCountBadge.classList.toggle('hidden', reqCount === 0);
 
-  // Tabs visibility
-  els.tabBus.classList.toggle('hidden', ui.activeTab !== 'bus');
-  els.tabClubs.classList.toggle('hidden', ui.activeTab !== 'clubs');
-  els.tabSchedule.classList.toggle('hidden', ui.activeTab !== 'schedule');
-  els.tabTeam.classList.toggle('hidden', ui.activeTab !== 'team');
-  els.busControls.classList.toggle('hidden', ui.activeTab !== 'bus');
+  const isVacMode = ui.appMode === 'vacation';
+  if (!isAdmin && ui.vacTab === 'team') {
+    ui.vacTab = 'vac-attendance';
+  }
 
-  const fitActive = ui.fitMode && ui.activeTab === 'bus';
+  // Header mode switcher & title
+  const headerTitle = $('app-header-title');
+  if (headerTitle) headerTitle.textContent = isVacMode ? 'נוכחות ימי חופש' : 'הסעת הילדים';
+  $('mode-bus-btn')?.classList.toggle('active', !isVacMode);
+  $('mode-bus-btn')?.setAttribute('aria-selected', String(!isVacMode));
+  $('mode-vacation-btn')?.classList.toggle('active', isVacMode);
+  $('mode-vacation-btn')?.setAttribute('aria-selected', String(isVacMode));
+
+  // Bottom navs
+  $('bus-bottom-nav')?.classList.toggle('hidden', isVacMode);
+  $('vac-bottom-nav')?.classList.toggle('hidden', !isVacMode);
+
+  // Bus-only controls completely hidden in Vacation Mode
+  $('toggle-search-btn')?.classList.toggle('hidden', isVacMode);
+  if (isVacMode) {
+    els.searchBar.classList.add('hidden');
+    els.editSeatsBtn.classList.add('hidden');
+  }
+
+  // Tabs visibility
+  els.tabBus.classList.toggle('hidden', isVacMode || ui.activeTab !== 'bus');
+  els.tabClubs.classList.toggle('hidden', isVacMode || ui.activeTab !== 'clubs');
+  els.tabSchedule.classList.toggle('hidden', isVacMode || ui.activeTab !== 'schedule');
+  els.busControls.classList.toggle('hidden', isVacMode || ui.activeTab !== 'bus');
+
+  $('tab-vac-attendance')?.classList.toggle('hidden', !isVacMode || ui.vacTab !== 'vac-attendance');
+  $('tab-vac-roster')?.classList.toggle('hidden', !isVacMode || ui.vacTab !== 'vac-roster');
+  $('tab-vac-analytics')?.classList.toggle('hidden', !isVacMode || ui.vacTab !== 'vac-analytics');
+
+  const showTeam = isAdmin && (isVacMode ? ui.vacTab === 'team' : ui.activeTab === 'team');
+  els.tabTeam.classList.toggle('hidden', !showTeam);
+
+  const fitActive = !isVacMode && ui.fitMode && ui.activeTab === 'bus';
   els.appShell.classList.toggle('fit-mode', fitActive);
-  els.fitModeBtn.classList.toggle('hidden', ui.activeTab !== 'bus');
+  els.fitModeBtn.classList.toggle('hidden', isVacMode || ui.activeTab !== 'bus');
   els.fitModeBtn.classList.toggle('active', ui.fitMode);
   els.fitModeBtn.setAttribute('aria-pressed', String(ui.fitMode));
   els.fitModeLabel.textContent = ui.fitMode ? 'רגיל' : 'מסך מלא';
@@ -514,19 +555,34 @@ function render() {
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === ui.activeTab);
   });
+  document.querySelectorAll('.vac-nav-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.vacTab === ui.vacTab);
+  });
 
   els.editSeatsBtn.classList.toggle('active', ui.editMode);
 
-  if (ui.activeTab === 'bus') {
-    renderDateHeader();
-    renderBusGrid();
-    renderAbsenceAlerts();
-  } else if (ui.activeTab === 'clubs') {
-    renderClubsTab();
-  } else if (ui.activeTab === 'schedule') {
-    renderScheduleTab();
-  } else if (ui.activeTab === 'team' && isAdmin) {
-    renderTeamTab();
+  if (isVacMode) {
+    if (ui.vacTab === 'vac-attendance') {
+      vacationCtrl.renderAttendanceTab();
+    } else if (ui.vacTab === 'vac-roster') {
+      vacationCtrl.renderRosterTab();
+    } else if (ui.vacTab === 'vac-analytics') {
+      vacationCtrl.renderAnalyticsTab();
+    } else if (ui.vacTab === 'team' && isAdmin) {
+      renderTeamTab();
+    }
+  } else {
+    if (ui.activeTab === 'bus') {
+      renderDateHeader();
+      renderBusGrid();
+      renderAbsenceAlerts();
+    } else if (ui.activeTab === 'clubs') {
+      renderClubsTab();
+    } else if (ui.activeTab === 'schedule') {
+      renderScheduleTab();
+    } else if (ui.activeTab === 'team' && isAdmin) {
+      renderTeamTab();
+    }
   }
 
   renderEmailNotifToggles();
@@ -2453,7 +2509,48 @@ function bindEvents() {
   els.setupModalBackdrop.addEventListener('click', (e) => {
     if (e.target === els.setupModalBackdrop) els.setupModalBackdrop.classList.add('hidden');
   });
+
+  // Bus Mode <-> Vacation Mode switcher (open to all team members)
+  const setAppMode = (nextMode) => {
+    const clean = nextMode === 'vacation' ? 'vacation' : 'bus';
+    if (ui.appMode === clean) return;
+    ui.appMode = clean;
+    ui.editMode = false;
+    ui.swapSourceId = null;
+    try {
+      localStorage.setItem(APP_MODE_KEY, clean);
+    } catch {}
+    render();
+  };
+  $('mode-bus-btn')?.addEventListener('click', () => setAppMode('bus'));
+  $('mode-vacation-btn')?.addEventListener('click', () => setAppMode('vacation'));
+
+  // Vacation Bottom Navigation
+  document.querySelectorAll('.vac-nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.vacTab = btn.dataset.vacTab || 'vac-attendance';
+      render();
+    });
+  });
 }
+
+const vacationCtrl = createVacationController({
+  store,
+  getTodayIsraelKey,
+  getCurrentUserHouse,
+  getCurrentUserRosterIdentity,
+  getTeamRosterCandidates,
+  resolvePersonDisplayName,
+  isSamePerson,
+  formatTimeHe,
+  shareWhatsAppText,
+  showToast,
+  onRequestTabChange: (nextVacTab) => {
+    ui.appMode = 'vacation';
+    ui.vacTab = nextVacTab;
+    render();
+  },
+});
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -2465,6 +2562,7 @@ function escapeHtml(str) {
 
 /* ==================== BOOTSTRAP ==================== */
 bindEvents();
+vacationCtrl.bindEvents();
 store.subscribe(render);
 store.init(ui.dateKey, ui.shift, ui.scheduleWeekId);
 

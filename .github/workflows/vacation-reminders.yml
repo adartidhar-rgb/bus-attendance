@@ -1,0 +1,46 @@
+name: Vacation Mode Reminders & Cleanup
+
+on:
+  schedule:
+    # Runs every 10 minutes during Israel daytime hours (06:00-15:59 UTC covers 08:00-18:59 Israel DST/STD)
+    # When no vacation is active, exits in <1s after reading 1 config doc.
+    - cron: '*/10 6-15 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (log only, do not send Push or delete)'
+        required: false
+        default: 'true'
+
+permissions:
+  contents: read
+
+jobs:
+  vacation-tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install script dependencies
+        working-directory: scripts
+        run: npm install --no-audit --no-fund
+
+      - name: Run Vacation reminders & lifecycle check
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+        run: |
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            node scripts/vacation-reminders.mjs --dry-run
+          else
+            node scripts/vacation-reminders.mjs
+          fi

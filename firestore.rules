@@ -8,12 +8,20 @@ rules_version = '2';
 // - /accessRequests/{emailId}: { email: == emailId, name?: <=100, photoURL?: '' | https:// <=2048, requestedAt: number }
 // - /userPrefs/{emailId}: { email: == emailId, emailNotifications: bool, pushNotifications?: bool, fcmTokens?: list<=5 of string(10..512), alertRecipients?: list<=15 of email, alertRecipientsCustom?: bool, updatedAt: number }
 // - /absenceAlerts/{alertId}: { seatId: in allSeatIds(), childName<=100, targetHouse: 'snunit'|'shahaf'|'all', targetEmails: list<=15 of email, shift: 'morning'|'afternoon'|'both', dateKey: YYYY-MM-DD, endDateKey: ''|YYYY-MM-DD, note<=300, createdBy<=100, createdByEmail==userEmail(), createdAt: number }
+// - /config/vacationConfig: { active: bool, id<=40, name<=80, startDate: ''|YYYY-MM-DD, endDate: ''|YYYY-MM-DD, dates: list<=31 of YYYY-MM-DD, summaryEmailSentAt?: number, updatedAt: number, updatedBy==userEmail() }
+// - /vacationRosterDays/{docId}: ID == vacationId + '_' + dateKey -> { dateKey: YYYY-MM-DD, vacationId(1..40), shahaf: list<=10 of {name, email}, snunit: list<=10 of {name, email}, updatedAt: number, updatedBy<=100, updatedByEmail==userEmail() }
+// - /vacationAttendance/{docId}: ID == vacationId + '_' + dateKey -> { dateKey: YYYY-MM-DD, vacationId(1..40), statuses: map (51 fixed seat IDs, each {state: 'arrived'|'absent'|'vacation'|'pending', note<=300, reminderTime: ''|HH:MM, updatedBy<=100, updatedByEmail==userEmail(), updatedAt}), updatedAt: number }
+// - /vacationSchedule/{docId}: ID == vacationId + '_' + dateKey + '_' + id -> { id(1..40), vacationId(1..40), dateKey: YYYY-MM-DD, type: 'activity'|'task', time: ''|HH:MM, title(1..120), details(<=240), house: 'all'|'shahaf'|'snunit', assignee(<=80), done: bool, updatedBy<=100, updatedByEmail==userEmail(), updatedAt: number }
 // - /reminderLogs/{logId}: server-only (Admin SDK) idempotency logs
 //
 // Access Matrix:
 // - /config/busLayout: read -> isAuthorized(); create, delete -> isAdmin(); update -> isLeaderOrAdmin()
+// - /config/vacationConfig: read -> isAuthorized(); create, update -> isLeaderOrAdmin(); delete -> isAdmin()
 // - /attendance/{docId}: read, create, update -> isAuthorized() (regular staff -> state in ['arrived','pending'] only; marking 'absent'/'club' or clearing day -> isLeaderOrAdmin()); delete -> isAdmin()
 // - /schedules/{weekId}: read, create, update -> isAuthorized() (other staff edits & shift cancel -> isLeaderOrAdmin(), regular staff -> self-only); delete -> isAdmin()
+// - /vacationRosterDays/{docId}: read, create, update -> isAuthorized() (other staff edits -> isLeaderOrAdmin(), regular staff -> self-only on active vacation date); delete -> isLeaderOrAdmin()
+// - /vacationAttendance/{docId}: read, create, update -> isAuthorized() (active vacation date for non-leaders; clearing day -> isLeaderOrAdmin()); delete -> isAdmin()
+// - /vacationSchedule/{docId}: read, create, update, delete -> isAuthorized() (active vacation date for non-leaders; full control for leaders/admin)
 // - /staff/{emailId}: get -> isAuthorized() || self; list -> isAuthorized(); create, delete -> isAdmin(); update -> isAdmin() || (isApprovedStaff() && self && name-only)
 // - /accessRequests/{emailId}: get, delete -> isAdmin() || self; list -> isAdmin(); create, update -> self
 // - /userPrefs/{emailId}: get -> isAdmin() || (isAuthorized() && self); list -> isAdmin(); create, update, delete -> isAuthorized() && self
@@ -61,7 +69,6 @@ service cloud.firestore {
 
     function isValidEmailStr(val) {
       return val is string
-        && val.size() >= 3
         && val.size() <= 320
         && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
     }
@@ -549,11 +556,272 @@ service cloud.firestore {
         && data.createdAt is number;
     }
 
+    function isValidDateListItem(listVal, idx) {
+      return listVal.size() <= idx
+        || (listVal[idx] is string && listVal[idx].matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+    }
+
+    function isValidDateList31(listVal) {
+      return listVal is list
+        && listVal.size() <= 31
+        && isValidDateListItem(listVal, 0) && isValidDateListItem(listVal, 1)
+        && isValidDateListItem(listVal, 2) && isValidDateListItem(listVal, 3)
+        && isValidDateListItem(listVal, 4) && isValidDateListItem(listVal, 5)
+        && isValidDateListItem(listVal, 6) && isValidDateListItem(listVal, 7)
+        && isValidDateListItem(listVal, 8) && isValidDateListItem(listVal, 9)
+        && isValidDateListItem(listVal, 10) && isValidDateListItem(listVal, 11)
+        && isValidDateListItem(listVal, 12) && isValidDateListItem(listVal, 13)
+        && isValidDateListItem(listVal, 14) && isValidDateListItem(listVal, 15)
+        && isValidDateListItem(listVal, 16) && isValidDateListItem(listVal, 17)
+        && isValidDateListItem(listVal, 18) && isValidDateListItem(listVal, 19)
+        && isValidDateListItem(listVal, 20) && isValidDateListItem(listVal, 21)
+        && isValidDateListItem(listVal, 22) && isValidDateListItem(listVal, 23)
+        && isValidDateListItem(listVal, 24) && isValidDateListItem(listVal, 25)
+        && isValidDateListItem(listVal, 26) && isValidDateListItem(listVal, 27)
+        && isValidDateListItem(listVal, 28) && isValidDateListItem(listVal, 29)
+        && isValidDateListItem(listVal, 30);
+    }
+
+    function isValidVacationConfig(data) {
+      return data.keys().hasAll(['active', 'id', 'name', 'startDate', 'endDate', 'dates', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly([
+          'active', 'id', 'name', 'startDate', 'endDate', 'dates',
+          'summaryEmailSentAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.active is bool
+        && data.id is string && (data.id == '' || data.id.matches('^[a-zA-Z0-9_-]{1,40}$'))
+        && data.name is string && data.name.size() <= 80
+        && data.startDate is string && (data.startDate == '' || data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && data.endDate is string && (data.endDate == '' || data.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && isValidDateList31(data.dates)
+        && (!data.active || (data.id.size() >= 1 && data.startDate != '' && data.endDate != '' && data.startDate <= data.endDate && data.dates.size() >= 1))
+        && (!('summaryEmailSentAt' in data) || data.summaryEmailSentAt is number)
+        && data.updatedAt is number
+        && isValidEmailStr(data.updatedBy)
+        && data.updatedBy.lower() == userEmail();
+    }
+
+    function matchesActiveVacationConfig(vacId, dateKey) {
+      let cfg = get(/databases/$(database)/documents/config/vacationConfig).data;
+      return cfg.get('active', false) == true
+        && vacId == cfg.get('id', '')
+        && dateKey in cfg.get('dates', []);
+    }
+
+    function isActiveVacationDate(vacId, dateKey) {
+      return exists(/databases/$(database)/documents/config/vacationConfig)
+        && matchesActiveVacationConfig(vacId, dateKey);
+    }
+
+    function isValidVacPersonObj(p, reqKeys) {
+      let k = p.keys();
+      return k.hasAll(reqKeys) && k.hasOnly(reqKeys)
+        && p.name is string && p.name.size() >= 1 && p.name.size() <= 100
+        && isValidEmailStr(p.email);
+    }
+
+    function isValidVacPersonAt(people, idx, reqKeys) {
+      return people.size() <= idx
+        || (people[idx] is map && isValidVacPersonObj(people[idx], reqKeys));
+    }
+
+    function isValidVacPeopleList10(people) {
+      let reqKeys = ['name', 'email'];
+      return people is list
+        && people.size() <= 10
+        && (people.size() == 0
+          || (isValidVacPersonAt(people, 0, reqKeys) && isValidVacPersonAt(people, 1, reqKeys)
+            && isValidVacPersonAt(people, 2, reqKeys) && isValidVacPersonAt(people, 3, reqKeys)
+            && isValidVacPersonAt(people, 4, reqKeys) && isValidVacPersonAt(people, 5, reqKeys)
+            && isValidVacPersonAt(people, 6, reqKeys) && isValidVacPersonAt(people, 7, reqKeys)
+            && isValidVacPersonAt(people, 8, reqKeys) && isValidVacPersonAt(people, 9, reqKeys)));
+    }
+
+    function isValidVacationRosterMeta(data, docId) {
+      return data.keys().hasAll(['dateKey', 'vacationId', 'shahaf', 'snunit', 'updatedAt', 'updatedBy', 'updatedByEmail'])
+        && data.keys().hasOnly(['dateKey', 'vacationId', 'shahaf', 'snunit', 'updatedAt', 'updatedBy', 'updatedByEmail'])
+        && data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.vacationId is string && data.vacationId.matches('^[a-zA-Z0-9_-]{1,40}$')
+        && docId == data.vacationId + '_' + data.dateKey
+        && data.shahaf is list && data.snunit is list
+        && data.updatedAt is number
+        && data.updatedBy is string && data.updatedBy.size() <= 100
+        && isValidEmailStr(data.updatedByEmail)
+        && data.updatedByEmail.lower() == userEmail();
+    }
+
+    function isValidStaffNewHouseList(people) {
+      return people.size() == 0
+        || (people.size() == 1 && people[0].email.lower() == userEmail());
+    }
+
+    function isValidStaffHouseListUpdate(newPeople, oldPeople) {
+      return oldPeople is list
+        && (newPeople == oldPeople
+          || isValidStaffAddedSelf(newPeople, oldPeople)
+          || isValidStaffRemovedSelf(newPeople, oldPeople));
+    }
+
+    function isValidVacationRosterCreate(data, docId) {
+      return isValidVacationRosterMeta(data, docId)
+        && (data.shahaf.size() == 0 || data.snunit.size() == 0)
+        && isValidVacPeopleList10(data.shahaf)
+        && isValidVacPeopleList10(data.snunit)
+        && (isLeaderOrAdmin()
+          || (isActiveVacationDate(data.vacationId, data.dateKey)
+            && isValidStaffNewHouseList(data.shahaf)
+            && isValidStaffNewHouseList(data.snunit)));
+    }
+
+    function isValidVacationRosterUpdate(data, oldData, docId) {
+      let oldShahaf = oldData.get('shahaf', []);
+      let oldSnunit = oldData.get('snunit', []);
+      return isValidVacationRosterMeta(data, docId)
+        && data.vacationId == oldData.get('vacationId', '')
+        && data.dateKey == oldData.get('dateKey', '')
+        && (data.shahaf == oldShahaf || data.snunit == oldSnunit)
+        && (data.shahaf == oldShahaf || isValidVacPeopleList10(data.shahaf))
+        && (data.snunit == oldSnunit || isValidVacPeopleList10(data.snunit))
+        && (isLeaderOrAdmin()
+          || (isActiveVacationDate(data.vacationId, data.dateKey)
+            && isValidStaffHouseListUpdate(data.shahaf, oldShahaf)
+            && isValidStaffHouseListUpdate(data.snunit, oldSnunit)));
+    }
+
+    function isValidVacationSeatStatus(entry) {
+      return entry is map
+        && entry.keys().hasAll(['state', 'note', 'reminderTime', 'updatedBy', 'updatedByEmail', 'updatedAt'])
+        && entry.keys().hasOnly(['state', 'note', 'reminderTime', 'updatedBy', 'updatedByEmail', 'updatedAt'])
+        && entry.state in ['arrived', 'absent', 'vacation', 'pending']
+        && entry.note is string && entry.note.size() <= 300
+        && entry.reminderTime is string
+        && (entry.reminderTime == '' || entry.reminderTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))
+        && entry.updatedBy is string && entry.updatedBy.size() <= 100
+        && isValidEmailStr(entry.updatedByEmail)
+        && entry.updatedByEmail.lower() == userEmail()
+        && entry.updatedAt is number;
+    }
+
+    function checkVacStatusIfChanged(statuses, changed, id) {
+      return !(id in changed) || (id in statuses && isValidVacationSeatStatus(statuses[id]));
+    }
+
+    function checkChangedVacStatuses(statuses, changed) {
+      return checkVacStatusIfChanged(statuses, changed, 'r2-lw') && checkVacStatusIfChanged(statuses, changed, 'r2-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r2-ra') && checkVacStatusIfChanged(statuses, changed, 'r2-rw')
+        && checkVacStatusIfChanged(statuses, changed, 'r3-lw') && checkVacStatusIfChanged(statuses, changed, 'r3-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r3-ra') && checkVacStatusIfChanged(statuses, changed, 'r3-rw')
+        && checkVacStatusIfChanged(statuses, changed, 'r4-lw') && checkVacStatusIfChanged(statuses, changed, 'r4-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r4-ra') && checkVacStatusIfChanged(statuses, changed, 'r4-rw')
+        && checkVacStatusIfChanged(statuses, changed, 'r5-lw') && checkVacStatusIfChanged(statuses, changed, 'r5-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r5-ra') && checkVacStatusIfChanged(statuses, changed, 'r5-rw')
+        && checkVacStatusIfChanged(statuses, changed, 'r6-lw') && checkVacStatusIfChanged(statuses, changed, 'r6-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r6-ra') && checkVacStatusIfChanged(statuses, changed, 'r6-rw')
+        && checkVacStatusIfChanged(statuses, changed, 'r7-lw') && checkVacStatusIfChanged(statuses, changed, 'r7-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r7-ra') && checkVacStatusIfChanged(statuses, changed, 'r7-rw')
+        && checkVacStatusIfChanged(statuses, changed, 'r8-lw') && checkVacStatusIfChanged(statuses, changed, 'r8-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r8-ra') && checkVacStatusIfChanged(statuses, changed, 'r8-rw')
+        && checkVacStatusIfChanged(statuses, changed, 'r9-lw') && checkVacStatusIfChanged(statuses, changed, 'r9-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r10-lw') && checkVacStatusIfChanged(statuses, changed, 'r10-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r10-ra') && checkVacStatusIfChanged(statuses, changed, 'r10-rw')
+        && checkVacStatusIfChanged(statuses, changed, 'r11-lw') && checkVacStatusIfChanged(statuses, changed, 'r11-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r11-ra') && checkVacStatusIfChanged(statuses, changed, 'r11-rw')
+        && checkVacStatusIfChanged(statuses, changed, 'r12-lw') && checkVacStatusIfChanged(statuses, changed, 'r12-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r12-ra') && checkVacStatusIfChanged(statuses, changed, 'r12-rw')
+        && checkVacStatusIfChanged(statuses, changed, 'r13-lw') && checkVacStatusIfChanged(statuses, changed, 'r13-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r13-ra') && checkVacStatusIfChanged(statuses, changed, 'r13-rw')
+        && checkVacStatusIfChanged(statuses, changed, 'r14-lw') && checkVacStatusIfChanged(statuses, changed, 'r14-la')
+        && checkVacStatusIfChanged(statuses, changed, 'r14-mid') && checkVacStatusIfChanged(statuses, changed, 'r14-ra')
+        && checkVacStatusIfChanged(statuses, changed, 'r14-rw');
+    }
+
+    function isValidVacationAttendanceBase(data, docId) {
+      return data.keys().hasAll(['dateKey', 'vacationId', 'statuses', 'updatedAt'])
+        && data.keys().hasOnly(['dateKey', 'vacationId', 'statuses', 'updatedAt'])
+        && data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.vacationId is string && data.vacationId.matches('^[a-zA-Z0-9_-]{1,40}$')
+        && docId == data.vacationId + '_' + data.dateKey
+        && data.statuses is map
+        && data.statuses.keys().hasOnly(allSeatIds())
+        && data.updatedAt is number;
+    }
+
+    function isValidVacationAttendanceCreate(data, docId) {
+      return isValidVacationAttendanceBase(data, docId)
+        && (isLeaderOrAdmin() || isActiveVacationDate(data.vacationId, data.dateKey))
+        && ((data.statuses.size() == 0 && isLeaderOrAdmin())
+          || (data.statuses.size() == 1 && isValidVacationSeatStatus(data.statuses[data.statuses.keys()[0]])));
+    }
+
+    function checkVacAttendanceDiff(newStatuses, oldStatuses) {
+      let diff = newStatuses.diff(oldStatuses);
+      let changed = diff.affectedKeys();
+      return diff.removedKeys().size() == 0
+        && changed.size() <= 1
+        && checkChangedVacStatuses(newStatuses, changed);
+    }
+
+    function isValidVacationAttendanceUpdate(data, oldData, docId) {
+      return isValidVacationAttendanceBase(data, docId)
+        && data.vacationId == oldData.get('vacationId', '')
+        && data.dateKey == oldData.get('dateKey', '')
+        && (isLeaderOrAdmin() || isActiveVacationDate(data.vacationId, data.dateKey))
+        && ((data.statuses.size() == 0 && isLeaderOrAdmin())
+          || (oldData.get('statuses', {}) is map
+            && checkVacAttendanceDiff(data.statuses, oldData.get('statuses', {}))));
+    }
+
+    function isValidVacationScheduleDoc(data, docId) {
+      return data.keys().hasAll([
+          'id', 'vacationId', 'dateKey', 'type', 'time', 'title',
+          'details', 'house', 'assignee', 'done', 'updatedBy', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'vacationId', 'dateKey', 'type', 'time', 'title',
+          'details', 'house', 'assignee', 'done', 'updatedBy', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.id is string && data.id.matches('^[A-Za-z0-9_-]{1,40}$')
+        && data.vacationId is string && data.vacationId.matches('^[a-zA-Z0-9_-]{1,40}$')
+        && data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && docId == data.vacationId + '_' + data.dateKey + '_' + data.id
+        && data.type in ['activity', 'task']
+        && data.time is string && (data.time == '' || data.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.details is string && data.details.size() <= 240
+        && data.house in ['all', 'shahaf', 'snunit']
+        && data.assignee is string && data.assignee.size() <= 80
+        && data.done is bool
+        && data.updatedBy is string && data.updatedBy.size() <= 100
+        && isValidEmailStr(data.updatedByEmail)
+        && data.updatedByEmail.lower() == userEmail()
+        && data.updatedAt is number;
+    }
+
+    function isValidVacationScheduleCreate(data, docId) {
+      return isValidVacationScheduleDoc(data, docId)
+        && (isLeaderOrAdmin() || isActiveVacationDate(data.vacationId, data.dateKey));
+    }
+
+    function isValidVacationScheduleUpdate(data, oldData, docId) {
+      return isValidVacationScheduleDoc(data, docId)
+        && data.id == oldData.get('id', '')
+        && data.vacationId == oldData.get('vacationId', '')
+        && data.dateKey == oldData.get('dateKey', '')
+        && (isLeaderOrAdmin() || isActiveVacationDate(data.vacationId, data.dateKey));
+    }
+
     // Seating chart & weekly clubs schedule: approved team can read, admin seeds, admin & leaders edit
     match /config/busLayout {
       allow read: if isAuthorized();
       allow create: if isAdmin() && isValidBusLayoutCreate(request.resource.data);
       allow update: if isLeaderOrAdmin() && isValidBusLayoutUpdate(request.resource.data, resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Active vacation period configuration (dates, title): admin & leaders configure
+    match /config/vacationConfig {
+      allow read: if isAuthorized();
+      allow create, update: if isLeaderOrAdmin() && isValidVacationConfig(request.resource.data);
       allow delete: if isAdmin();
     }
 
@@ -571,6 +839,32 @@ service cloud.firestore {
       allow create: if isAuthorized() && isValidScheduleCreate(request.resource.data, weekId);
       allow update: if isAuthorized() && isValidScheduleUpdate(request.resource.data, resource.data, weekId);
       allow delete: if isAdmin();
+    }
+
+    // Vacation daily staff roster (Shahaf & Snunit lists per day): regular staff self-only; admin & leaders full control
+    match /vacationRosterDays/{docId} {
+      allow read: if isAuthorized();
+      allow create: if isAuthorized() && isValidVacationRosterCreate(request.resource.data, docId);
+      allow update: if isAuthorized() && isValidVacationRosterUpdate(request.resource.data, resource.data, docId);
+      allow delete: if isLeaderOrAdmin();
+    }
+
+    // Vacation daily child attendance with optional early-pickup reminderTime
+    match /vacationAttendance/{docId} {
+      allow read: if isAuthorized();
+      allow create: if isAuthorized() && isValidVacationAttendanceCreate(request.resource.data, docId);
+      allow update: if isAuthorized() && isValidVacationAttendanceUpdate(request.resource.data, resource.data, docId);
+      allow delete: if isAdmin();
+    }
+
+    // Vacation daily schedule: activities & team tasks shown on the main Vacation page
+    match /vacationSchedule/{docId} {
+      allow read: if isAuthorized();
+      allow create: if isAuthorized() && isValidVacationScheduleCreate(request.resource.data, docId);
+      allow update: if isAuthorized() && isValidVacationScheduleUpdate(request.resource.data, resource.data, docId);
+      allow delete: if isAuthorized()
+        && (isLeaderOrAdmin()
+          || isActiveVacationDate(resource.data.get('vacationId', ''), resource.data.get('dateKey', '')));
     }
 
     // Approved staff allowlist: admin manages everything; approved staff/leaders can update ONLY their own display name
