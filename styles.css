@@ -2581,12 +2581,14 @@ button, input, select {
   margin-bottom: 10px;
 }
 
-.house-tab-btn {
+.house-tab-btn,
+.house-filter-btn {
   border: 1.5px solid var(--border);
   background: var(--surface-subtle);
   color: var(--ink);
   border-radius: 10px;
   padding: 8px 6px;
+  font-family: inherit;
   font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
@@ -2594,7 +2596,8 @@ button, input, select {
   white-space: nowrap;
 }
 
-.house-tab-btn.active {
+.house-tab-btn.active,
+.house-filter-btn.active {
   background: var(--navy);
   border-color: var(--navy);
   color: #ffffff;
@@ -3284,18 +3287,212 @@ button, input, select {
   color: #1e3a8a;
 }
 
-.vac-roster-two-col {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.vac-roster-board {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vac-team-roster-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vac-team-roster-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
 }
 
-.vac-roster-cell.house-shahaf {
-  border-top: 3px solid #f59e0b;
+.vac-team-roster-header.house-shahaf {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  border-right: 5px solid #d97706;
 }
 
-.vac-roster-cell.house-snunit {
-  border-top: 3px solid #3b82f6;
+.vac-team-roster-header.house-snunit {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  border-right: 5px solid #2563eb;
+}
+
+.vac-team-roster-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.96rem;
+  color: var(--ink);
+}
+
+.vac-team-roster-count {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+  background: rgba(255, 255, 255, 0.85);
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  white-space: nowrap;
+}
+
+.vac-week-table-card {
+  background: #ffffff;
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.vac-week-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  background: #f1f5f9;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.vac-week-days-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.vac-week-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.vac-week-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--week-cols, 5), minmax(0, 1fr));
+  background: var(--border);
+  gap: 1px;
+}
+
+.vac-week-grid.is-wide {
+  grid-template-columns: repeat(var(--week-cols, 6), minmax(68px, 1fr));
+  min-width: max-content;
+}
+
+.vac-day-col-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-height: 112px;
+  background: #ffffff;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: center;
+  transition: background 0.14s ease;
+}
+
+.vac-day-col-btn:active {
+  background: #f8fafc;
+}
+
+.vac-day-col-btn.has-me {
+  background: #f0fdf4;
+}
+
+.vac-day-col-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 6px 3px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.vac-day-col-btn.house-shahaf .vac-day-col-head {
+  background: #fef9e7;
+}
+
+.vac-day-col-btn.house-snunit .vac-day-col-head {
+  background: #eff6ff;
+}
+
+.vac-day-col-btn.is-today .vac-day-col-head {
+  background: var(--navy);
+  color: #ffffff;
+}
+
+.vac-day-col-name {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.vac-day-col-date {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  line-height: 1.15;
+}
+
+.vac-day-col-btn.is-today .vac-day-col-name,
+.vac-day-col-btn.is-today .vac-day-col-date {
+  color: #ffffff;
+}
+
+.vac-day-col-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px 4px;
+}
+
+.vac-roster-name-chip {
+  display: block;
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: var(--navy);
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  padding: 3px 3px;
+  line-height: 1.2;
+  word-break: break-word;
+}
+
+.vac-roster-name-chip.is-me {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.vac-day-col-empty {
+  margin: auto 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.vac-day-col-add-more {
+  margin-top: auto;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #94a3b8;
+  line-height: 1;
 }
 
 .vac-kpi-grid {

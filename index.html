@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=16" />
+  <link rel="stylesheet" href="./styles.css?v=17" />
 </head>
 <body>
   <!-- ================= AUTH / GATE SCREENS ================= -->
@@ -543,7 +543,14 @@
         <p id="vac-roster-expired-desc" class="section-sub"></p>
       </div>
 
-      <!-- Day-by-Day Roster Cards -->
+      <!-- Team View Filter (Each team separately across all vacation weeks) -->
+      <div id="vac-roster-team-filter" class="house-filter-tabs hidden" role="tablist" aria-label="סינון לפי צוות">
+        <button type="button" class="house-filter-btn active" data-vac-roster-house="all">שני הצוותים</button>
+        <button type="button" class="house-filter-btn" data-vac-roster-house="shahaf">שחף (ד׳–ו׳)</button>
+        <button type="button" class="house-filter-btn" data-vac-roster-house="snunit">סנונית (א׳–ג׳)</button>
+      </div>
+
+      <!-- Weekly Per-Team Roster Tables -->
       <div id="vac-roster-board" class="vac-roster-board"></div>
     </section>
 
@@ -1119,6 +1126,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=16"></script>
+  <script type="module" src="./app.js?v=17"></script>
 </body>
 </html>

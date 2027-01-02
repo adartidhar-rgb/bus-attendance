@@ -11,6 +11,7 @@ import {
   formatVacationSummaryText,
   getVacationLifecycle,
   getWeekdayUTC,
+  groupVacationDatesByWeek,
   sortVacationPlanItems,
   subtractMinutesHHMM,
 } from './vacation-data.js';
@@ -46,6 +47,7 @@ export function createVacationController({
     selectedDateKey: '',
     selectedHouse: 'shahaf',
     houseInitialized: false,
+    rosterHouseFilter: 'all', // 'all' | 'shahaf' | 'snunit'
     filter: 'all', // 'all' | 'pending' | 'absent' | 'vacation'
     search: '',
     analyticsHouse: 'all', // 'all' | 'shahaf' | 'snunit'
@@ -513,10 +515,12 @@ export function createVacationController({
     }
 
     const expiredNotice = $('vac-roster-expired-notice');
+    const teamFilterEl = $('vac-roster-team-filter');
     const board = $('vac-roster-board');
 
     if (life.phase === 'post_summary') {
       expiredNotice.classList.remove('hidden');
+      teamFilterEl?.classList.add('hidden');
       $('vac-roster-expired-desc').textContent =
         `חופשת "${cfg.name}" הסתיימה ב-${formatShortDateHe(cfg.endDate)}. טבלת הנתונים זמינה עדיין בלשונית "נתונים" ל-${life.daysUntilDelete} ימים נוספים ולאחר מכן תימחק אוטומטית. ניתן כבר להגדיר חופש חדש למעלה.`;
       board.innerHTML = '';
@@ -525,6 +529,7 @@ export function createVacationController({
     expiredNotice.classList.add('hidden');
 
     if (!cfg?.active || !Array.isArray(cfg.dates) || cfg.dates.length === 0 || life.phase === 'expired') {
+      teamFilterEl?.classList.add('hidden');
       board.innerHTML = `
         <div class="panel-card vac-empty-card">
           <h3>📅 ממתין להגדרת החופש הבא</h3>
@@ -538,63 +543,108 @@ export function createVacationController({
       return;
     }
 
+    teamFilterEl?.classList.remove('hidden');
+    document.querySelectorAll('[data-vac-roster-house]').forEach((btn) => {
+      const isAct = btn.dataset.vacRosterHouse === vacUi.rosterHouseFilter;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', String(isAct));
+    });
+
+    const weeks = groupVacationDatesByWeek(cfg.dates);
+    const teamsToShow =
+      vacUi.rosterHouseFilter === 'shahaf'
+        ? [{ id: 'shahaf', title: 'צוות שחף (ד׳–ו׳)', badge: '🟡' }]
+        : vacUi.rosterHouseFilter === 'snunit'
+          ? [{ id: 'snunit', title: 'צוות סנונית (א׳–ג׳)', badge: '🔵' }]
+          : [
+              { id: 'shahaf', title: 'צוות שחף (ד׳–ו׳)', badge: '🟡' },
+              { id: 'snunit', title: 'צוות סנונית (א׳–ג׳)', badge: '🔵' },
+            ];
+
     const me = getCurrentUserRosterIdentity();
     const frag = document.createDocumentFragment();
 
-    for (const dateKey of cfg.dates) {
-      const wd = getWeekdayUTC(dateKey);
-      const isToday = dateKey === todayKey;
-      const dayData = store.state.vacationRosterByDate?.[dateKey] || {
-        dateKey,
-        vacationId: cfg.id,
-        shahaf: [],
-        snunit: [],
-      };
+    for (const team of teamsToShow) {
+      const staffedDaysCount = cfg.dates.filter(
+        (dk) => (store.state.vacationRosterByDate?.[dk]?.[team.id] || []).length > 0
+      ).length;
 
-      const card = document.createElement('div');
-      card.className = `schedule-day-card${isToday ? ' is-today' : ''}`;
+      const teamSection = document.createElement('section');
+      teamSection.className = `vac-team-roster-block house-${team.id}`;
+      teamSection.setAttribute('aria-label', team.title);
 
-      const renderHouseCell = (houseId, title) => {
-        const list = dayData[houseId] || [];
-        const hasMe = list.some((p) => isSamePerson(p, me));
-        const body =
-          list.length === 0
-            ? '<span class="shift-cell-empty">+ שבץ עובדים</span>'
-            : list
-                .map(
-                  (p) =>
-                    `<span class="escort-pill${isSamePerson(p, me) ? ' is-me' : ''}">${escapeHtml(resolvePersonDisplayName(p))}</span>`
-                )
-                .join('');
-        return `
-          <button type="button" class="schedule-shift-cell vac-roster-cell house-${houseId}${hasMe ? ' has-me' : ''}" data-vac-date="${dateKey}" data-vac-house="${houseId}">
-            <span class="shift-cell-title"><span>${title}</span><span>${list.length}</span></span>
-            <div class="shift-cell-people">${body}</div>
-          </button>
-        `;
-      };
-
-      card.innerHTML = `
-        <div class="schedule-day-head">
-          <div class="schedule-day-title">
-            <strong>יום ${DAY_NAMES_HE[wd]}</strong>
-            <span>${formatShortDateHe(dateKey)}</span>
-            ${isToday ? '<span class="today-mini-pill">היום</span>' : ''}
-          </div>
+      const header = document.createElement('div');
+      header.className = `vac-team-roster-header house-${team.id}`;
+      header.innerHTML = `
+        <div class="vac-team-roster-title">
+          <span aria-hidden="true">${team.badge}</span>
+          <strong>${escapeHtml(team.title)}</strong>
         </div>
-        <div class="vac-roster-two-col">
-          ${renderHouseCell('shahaf', 'שחף (ד׳–ו׳)')}
-          ${renderHouseCell('snunit', 'סנונית (א׳–ג׳)')}
-        </div>
+        <span class="vac-team-roster-count">${staffedDaysCount}/${cfg.dates.length} ימים משובצים</span>
       `;
+      teamSection.appendChild(header);
 
-      card.querySelectorAll('.vac-roster-cell').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          openVacRosterSheet(cfg.id, btn.dataset.vacDate, btn.dataset.vacHouse);
+      for (const week of weeks) {
+        const weekCard = document.createElement('div');
+        weekCard.className = 'vac-week-table-card';
+
+        const weekTitle =
+          weeks.length > 1
+            ? `שבוע ${week.weekIndex} • ${formatShortDateHe(week.startDate)} – ${formatShortDateHe(week.endDate)}`
+            : `${cfg.name || 'שבוע החופש'} • ${formatShortDateHe(week.startDate)} – ${formatShortDateHe(week.endDate)}`;
+
+        const colsHtml = week.dates
+          .map((dateKey) => {
+            const wd = getWeekdayUTC(dateKey);
+            const isToday = dateKey === todayKey;
+            const list = store.state.vacationRosterByDate?.[dateKey]?.[team.id] || [];
+            const hasMe = list.some((p) => isSamePerson(p, me));
+
+            const peopleHtml =
+              list.length === 0
+                ? '<span class="vac-day-col-empty">+ שבץ</span>'
+                : list
+                    .map(
+                      (p) =>
+                        `<span class="vac-roster-name-chip${isSamePerson(p, me) ? ' is-me' : ''}">${escapeHtml(resolvePersonDisplayName(p))}</span>`
+                    )
+                    .join('') + '<span class="vac-day-col-add-more">+</span>';
+
+            return `
+              <button type="button" class="vac-day-col-btn house-${team.id}${isToday ? ' is-today' : ''}${hasMe ? ' has-me' : ''}" data-vac-date="${dateKey}" data-vac-house="${team.id}" aria-label="${escapeHtml(team.title)} — יום ${DAY_NAMES_HE[wd]} ${formatShortDateHe(dateKey)}">
+                <div class="vac-day-col-head">
+                  <span class="vac-day-col-name">${DAY_NAMES_HE[wd]}</span>
+                  <span class="vac-day-col-date" dir="ltr">${formatShortDateHe(dateKey)}</span>
+                </div>
+                <div class="vac-day-col-body">${peopleHtml}</div>
+              </button>
+            `;
+          })
+          .join('');
+
+        const isWide = week.dates.length > 5;
+        weekCard.innerHTML = `
+          <div class="vac-week-header">
+            <span>${escapeHtml(weekTitle)}</span>
+            <span class="vac-week-days-tag">${week.dates.length} ימים</span>
+          </div>
+          <div class="vac-week-scroll">
+            <div class="vac-week-grid${isWide ? ' is-wide' : ''}" style="--week-cols: ${week.dates.length}">
+              ${colsHtml}
+            </div>
+          </div>
+        `;
+
+        weekCard.querySelectorAll('.vac-day-col-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            openVacRosterSheet(cfg.id, btn.dataset.vacDate, btn.dataset.vacHouse);
+          });
         });
-      });
 
-      frag.appendChild(card);
+        teamSection.appendChild(weekCard);
+      }
+
+      frag.appendChild(teamSection);
     }
 
     board.innerHTML = '';
@@ -953,6 +1003,8 @@ export function createVacationController({
         await store.saveVacationConfig({ active: true, id, name, startDate, endDate, dates });
         vacUi.selectedDateKey = dates[0];
         autoCleanedRosterId = '';
+        const detailsEl = $('vac-setup-details');
+        if (detailsEl) detailsEl.open = false;
         showToast(`"${name}" הוגדר ל-${dates.length} ימים!`);
       } catch (err) {
         console.error(err);
@@ -1070,6 +1122,14 @@ export function createVacationController({
     $('close-vac-plan-sheet')?.addEventListener('click', closeVacPlanSheet);
     $('vac-plan-sheet-backdrop')?.addEventListener('click', (e) => {
       if (e.target === $('vac-plan-sheet-backdrop')) closeVacPlanSheet();
+    });
+
+    // Roster Team View Tabs (All | Shahaf | Snunit)
+    document.querySelectorAll('[data-vac-roster-house]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        vacUi.rosterHouseFilter = btn.dataset.vacRosterHouse || 'all';
+        renderRosterTab();
+      });
     });
 
     // Analytics House Tabs

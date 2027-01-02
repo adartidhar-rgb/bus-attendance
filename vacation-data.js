@@ -113,6 +113,35 @@ export function buildVacationDates(startDate, endDate, includeWeekend = false) {
 }
 
 /**
+ * Groups sorted vacation date keys (YYYY-MM-DD) into Sunday-based calendar weeks.
+ * Example: 10 working days across 2 weeks -> [{ weekIndex: 1, startDate, endDate, dates: [...] }, { weekIndex: 2, ... }]
+ */
+export function groupVacationDatesByWeek(dates) {
+  const sorted = Array.isArray(dates) ? [...dates].filter(Boolean).sort() : [];
+  if (sorted.length === 0) return [];
+
+  const weeksMap = new Map();
+  for (const dateKey of sorted) {
+    const dt = parseDateKeyUTC(dateKey);
+    const wd = dt.getUTCDay(); // 0=Sun..6=Sat
+    dt.setUTCDate(dt.getUTCDate() - wd);
+    const weekKey = formatDateKeyUTC(dt);
+    if (!weeksMap.has(weekKey)) {
+      weeksMap.set(weekKey, { weekKey, dates: [] });
+    }
+    weeksMap.get(weekKey).dates.push(dateKey);
+  }
+
+  return Array.from(weeksMap.values()).map((w, idx) => ({
+    weekIndex: idx + 1,
+    weekKey: w.weekKey,
+    startDate: w.dates[0],
+    endDate: w.dates[w.dates.length - 1],
+    dates: w.dates,
+  }));
+}
+
+/**
  * Determines the current lifecycle phase of a configured vacation:
  * - 'none': no vacation configured or active == false
  * - 'upcoming': today < startDate (roster & setup ready in advance)

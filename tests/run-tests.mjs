@@ -33,6 +33,7 @@ import {
   findDueTimedReminders,
   formatVacationSummaryText,
   getVacationLifecycle,
+  groupVacationDatesByWeek,
   sortVacationPlanItems,
   subtractMinutesHHMM,
 } from '../vacation-data.js';
@@ -446,6 +447,12 @@ test('Vacation dates generator builds Sun-Thu working days and lifecycle handles
     '2027-04-15',
     '2027-04-18',
   ]);
+  const weeks = groupVacationDatesByWeek(dates);
+  assert.equal(weeks.length, 2);
+  assert.equal(weeks[0].weekIndex, 1);
+  assert.equal(weeks[0].dates.length, 5);
+  assert.equal(weeks[1].weekIndex, 2);
+  assert.deepEqual(weeks[1].dates, ['2027-04-18']);
 
   const cfg = { active: true, id: 'vac_pesach', name: 'חופשת פסח', startDate: '2027-04-11', endDate: '2027-04-15', dates: dates.slice(0, 5) };
   assert.equal(getVacationLifecycle(cfg, '2027-04-10').phase, 'upcoming');
