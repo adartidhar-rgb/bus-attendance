@@ -1,14 +1,14 @@
-const CACHE_NAME = 'bus-attendance-v18';
+const CACHE_NAME = 'bus-attendance-v18b';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=18',
+  './styles.css?v=18b',
   './data.js',
   './vacation-data.js',
   './vacation-ui.js',
   './firebase-config.js',
   './store.js',
-  './app.js?v=18',
+  './app.js?v=18b',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

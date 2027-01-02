@@ -935,13 +935,37 @@ export function createVacationController({
       });
     }
 
-    // Vacation child sheet status options
+    // Vacation child sheet status options — save immediately on tap (just like Bus Mode!)
     document.querySelectorAll('.vac-status-opt').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        vacUi.draftChildState = btn.dataset.vacState;
+      btn.addEventListener('click', async () => {
+        const cfg = store.state.vacationConfig;
+        if (!vacUi.activeChildId || !cfg?.id) return;
+        const nextState = btn.dataset.vacState || 'pending';
+        vacUi.draftChildState = nextState;
         document.querySelectorAll('.vac-status-opt').forEach((b) => {
-          b.classList.toggle('selected', b.dataset.vacState === vacUi.draftChildState);
+          b.classList.toggle('selected', b.dataset.vacState === nextState);
         });
+
+        const seat = store.state.seats[vacUi.activeChildId];
+        const note = $('vac-sheet-note-input').value.trim();
+        const reminderTime = $('vac-reminder-time').value.trim();
+        try {
+          await store.setVacationAttendance(
+            vacUi.selectedDateKey,
+            cfg.id,
+            vacUi.activeChildId,
+            nextState,
+            note,
+            reminderTime
+          );
+          const stLabel = VACATION_STATES[nextState]?.label || '';
+          const trig = reminderTime ? ` (תזכורת ${subtractMinutesHHMM(reminderTime, 10)})` : '';
+          showToast(`${seat?.name || ''}: ${stLabel}${trig}`);
+          closeVacChildSheet();
+        } catch (err) {
+          console.error('Vacation status save failed:', err);
+          showToast(`שגיאה בשמירת הנוכחות (${err?.code || 'בדוק חיבור'})`);
+        }
       });
     });
 
@@ -968,8 +992,8 @@ export function createVacationController({
         showToast(`${seat?.name || ''}: נשמר${trig}`);
         closeVacChildSheet();
       } catch (err) {
-        console.error(err);
-        showToast('שגיאה בשמירת הנוכחות');
+        console.error('Vacation note save failed:', err);
+        showToast(`שגיאה בשמירת הנוכחות (${err?.code || 'בדוק חיבור'})`);
       }
     });
 
