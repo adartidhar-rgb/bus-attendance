@@ -228,33 +228,58 @@ service cloud.firestore {
       return !(id in changed) || (id in statuses && isValidSeatStatus(statuses[id]));
     }
 
+    function checkSeatGroup1(statuses, changed) {
+      return !changed.hasAny(['r2-lw', 'r2-la', 'r2-ra', 'r2-rw', 'r3-lw', 'r3-la', 'r3-ra', 'r3-rw', 'r4-lw', 'r4-la', 'r4-ra', 'r4-rw'])
+        || (checkSeatStatusIfChanged(statuses, changed, 'r2-lw') && checkSeatStatusIfChanged(statuses, changed, 'r2-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r2-ra') && checkSeatStatusIfChanged(statuses, changed, 'r2-rw')
+          && checkSeatStatusIfChanged(statuses, changed, 'r3-lw') && checkSeatStatusIfChanged(statuses, changed, 'r3-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r3-ra') && checkSeatStatusIfChanged(statuses, changed, 'r3-rw')
+          && checkSeatStatusIfChanged(statuses, changed, 'r4-lw') && checkSeatStatusIfChanged(statuses, changed, 'r4-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r4-ra') && checkSeatStatusIfChanged(statuses, changed, 'r4-rw'));
+    }
+
+    function checkSeatGroup2(statuses, changed) {
+      return !changed.hasAny(['r5-lw', 'r5-la', 'r5-ra', 'r5-rw', 'r6-lw', 'r6-la', 'r6-ra', 'r6-rw', 'r7-lw', 'r7-la', 'r7-ra', 'r7-rw'])
+        || (checkSeatStatusIfChanged(statuses, changed, 'r5-lw') && checkSeatStatusIfChanged(statuses, changed, 'r5-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r5-ra') && checkSeatStatusIfChanged(statuses, changed, 'r5-rw')
+          && checkSeatStatusIfChanged(statuses, changed, 'r6-lw') && checkSeatStatusIfChanged(statuses, changed, 'r6-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r6-ra') && checkSeatStatusIfChanged(statuses, changed, 'r6-rw')
+          && checkSeatStatusIfChanged(statuses, changed, 'r7-lw') && checkSeatStatusIfChanged(statuses, changed, 'r7-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r7-ra') && checkSeatStatusIfChanged(statuses, changed, 'r7-rw'));
+    }
+
+    function checkSeatGroup3(statuses, changed) {
+      return !changed.hasAny(['r8-lw', 'r8-la', 'r8-ra', 'r8-rw', 'r9-lw', 'r9-la', 'r10-lw', 'r10-la', 'r10-ra', 'r10-rw'])
+        || (checkSeatStatusIfChanged(statuses, changed, 'r8-lw') && checkSeatStatusIfChanged(statuses, changed, 'r8-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r8-ra') && checkSeatStatusIfChanged(statuses, changed, 'r8-rw')
+          && checkSeatStatusIfChanged(statuses, changed, 'r9-lw') && checkSeatStatusIfChanged(statuses, changed, 'r9-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r10-lw') && checkSeatStatusIfChanged(statuses, changed, 'r10-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r10-ra') && checkSeatStatusIfChanged(statuses, changed, 'r10-rw'));
+    }
+
+    function checkSeatGroup4(statuses, changed) {
+      return !changed.hasAny(['r11-lw', 'r11-la', 'r11-ra', 'r11-rw', 'r12-lw', 'r12-la', 'r12-ra', 'r12-rw'])
+        || (checkSeatStatusIfChanged(statuses, changed, 'r11-lw') && checkSeatStatusIfChanged(statuses, changed, 'r11-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r11-ra') && checkSeatStatusIfChanged(statuses, changed, 'r11-rw')
+          && checkSeatStatusIfChanged(statuses, changed, 'r12-lw') && checkSeatStatusIfChanged(statuses, changed, 'r12-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r12-ra') && checkSeatStatusIfChanged(statuses, changed, 'r12-rw'));
+    }
+
+    function checkSeatGroup5(statuses, changed) {
+      return !changed.hasAny(['r13-lw', 'r13-la', 'r13-ra', 'r13-rw', 'r14-lw', 'r14-la', 'r14-mid', 'r14-ra', 'r14-rw'])
+        || (checkSeatStatusIfChanged(statuses, changed, 'r13-lw') && checkSeatStatusIfChanged(statuses, changed, 'r13-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r13-ra') && checkSeatStatusIfChanged(statuses, changed, 'r13-rw')
+          && checkSeatStatusIfChanged(statuses, changed, 'r14-lw') && checkSeatStatusIfChanged(statuses, changed, 'r14-la')
+          && checkSeatStatusIfChanged(statuses, changed, 'r14-mid') && checkSeatStatusIfChanged(statuses, changed, 'r14-ra')
+          && checkSeatStatusIfChanged(statuses, changed, 'r14-rw'));
+    }
+
     function checkChangedSeatStatuses(statuses, changed) {
-      return checkSeatStatusIfChanged(statuses, changed, 'r2-lw') && checkSeatStatusIfChanged(statuses, changed, 'r2-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r2-ra') && checkSeatStatusIfChanged(statuses, changed, 'r2-rw')
-        && checkSeatStatusIfChanged(statuses, changed, 'r3-lw') && checkSeatStatusIfChanged(statuses, changed, 'r3-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r3-ra') && checkSeatStatusIfChanged(statuses, changed, 'r3-rw')
-        && checkSeatStatusIfChanged(statuses, changed, 'r4-lw') && checkSeatStatusIfChanged(statuses, changed, 'r4-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r4-ra') && checkSeatStatusIfChanged(statuses, changed, 'r4-rw')
-        && checkSeatStatusIfChanged(statuses, changed, 'r5-lw') && checkSeatStatusIfChanged(statuses, changed, 'r5-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r5-ra') && checkSeatStatusIfChanged(statuses, changed, 'r5-rw')
-        && checkSeatStatusIfChanged(statuses, changed, 'r6-lw') && checkSeatStatusIfChanged(statuses, changed, 'r6-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r6-ra') && checkSeatStatusIfChanged(statuses, changed, 'r6-rw')
-        && checkSeatStatusIfChanged(statuses, changed, 'r7-lw') && checkSeatStatusIfChanged(statuses, changed, 'r7-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r7-ra') && checkSeatStatusIfChanged(statuses, changed, 'r7-rw')
-        && checkSeatStatusIfChanged(statuses, changed, 'r8-lw') && checkSeatStatusIfChanged(statuses, changed, 'r8-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r8-ra') && checkSeatStatusIfChanged(statuses, changed, 'r8-rw')
-        && checkSeatStatusIfChanged(statuses, changed, 'r9-lw') && checkSeatStatusIfChanged(statuses, changed, 'r9-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r10-lw') && checkSeatStatusIfChanged(statuses, changed, 'r10-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r10-ra') && checkSeatStatusIfChanged(statuses, changed, 'r10-rw')
-        && checkSeatStatusIfChanged(statuses, changed, 'r11-lw') && checkSeatStatusIfChanged(statuses, changed, 'r11-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r11-ra') && checkSeatStatusIfChanged(statuses, changed, 'r11-rw')
-        && checkSeatStatusIfChanged(statuses, changed, 'r12-lw') && checkSeatStatusIfChanged(statuses, changed, 'r12-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r12-ra') && checkSeatStatusIfChanged(statuses, changed, 'r12-rw')
-        && checkSeatStatusIfChanged(statuses, changed, 'r13-lw') && checkSeatStatusIfChanged(statuses, changed, 'r13-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r13-ra') && checkSeatStatusIfChanged(statuses, changed, 'r13-rw')
-        && checkSeatStatusIfChanged(statuses, changed, 'r14-lw') && checkSeatStatusIfChanged(statuses, changed, 'r14-la')
-        && checkSeatStatusIfChanged(statuses, changed, 'r14-mid') && checkSeatStatusIfChanged(statuses, changed, 'r14-ra')
-        && checkSeatStatusIfChanged(statuses, changed, 'r14-rw');
+      return checkSeatGroup1(statuses, changed)
+        && checkSeatGroup2(statuses, changed)
+        && checkSeatGroup3(statuses, changed)
+        && checkSeatGroup4(statuses, changed)
+        && checkSeatGroup5(statuses, changed);
     }
 
     function isValidAttendanceBase(data, docId) {
@@ -706,33 +731,58 @@ service cloud.firestore {
       return !(id in changed) || (id in statuses && isValidVacationSeatStatus(statuses[id]));
     }
 
+    function checkVacGroup1(statuses, changed) {
+      return !changed.hasAny(['r2-lw', 'r2-la', 'r2-ra', 'r2-rw', 'r3-lw', 'r3-la', 'r3-ra', 'r3-rw', 'r4-lw', 'r4-la', 'r4-ra', 'r4-rw'])
+        || (checkVacStatusIfChanged(statuses, changed, 'r2-lw') && checkVacStatusIfChanged(statuses, changed, 'r2-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r2-ra') && checkVacStatusIfChanged(statuses, changed, 'r2-rw')
+          && checkVacStatusIfChanged(statuses, changed, 'r3-lw') && checkVacStatusIfChanged(statuses, changed, 'r3-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r3-ra') && checkVacStatusIfChanged(statuses, changed, 'r3-rw')
+          && checkVacStatusIfChanged(statuses, changed, 'r4-lw') && checkVacStatusIfChanged(statuses, changed, 'r4-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r4-ra') && checkVacStatusIfChanged(statuses, changed, 'r4-rw'));
+    }
+
+    function checkVacGroup2(statuses, changed) {
+      return !changed.hasAny(['r5-lw', 'r5-la', 'r5-ra', 'r5-rw', 'r6-lw', 'r6-la', 'r6-ra', 'r6-rw', 'r7-lw', 'r7-la', 'r7-ra', 'r7-rw'])
+        || (checkVacStatusIfChanged(statuses, changed, 'r5-lw') && checkVacStatusIfChanged(statuses, changed, 'r5-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r5-ra') && checkVacStatusIfChanged(statuses, changed, 'r5-rw')
+          && checkVacStatusIfChanged(statuses, changed, 'r6-lw') && checkVacStatusIfChanged(statuses, changed, 'r6-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r6-ra') && checkVacStatusIfChanged(statuses, changed, 'r6-rw')
+          && checkVacStatusIfChanged(statuses, changed, 'r7-lw') && checkVacStatusIfChanged(statuses, changed, 'r7-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r7-ra') && checkVacStatusIfChanged(statuses, changed, 'r7-rw'));
+    }
+
+    function checkVacGroup3(statuses, changed) {
+      return !changed.hasAny(['r8-lw', 'r8-la', 'r8-ra', 'r8-rw', 'r9-lw', 'r9-la', 'r10-lw', 'r10-la', 'r10-ra', 'r10-rw'])
+        || (checkVacStatusIfChanged(statuses, changed, 'r8-lw') && checkVacStatusIfChanged(statuses, changed, 'r8-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r8-ra') && checkVacStatusIfChanged(statuses, changed, 'r8-rw')
+          && checkVacStatusIfChanged(statuses, changed, 'r9-lw') && checkVacStatusIfChanged(statuses, changed, 'r9-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r10-lw') && checkVacStatusIfChanged(statuses, changed, 'r10-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r10-ra') && checkVacStatusIfChanged(statuses, changed, 'r10-rw'));
+    }
+
+    function checkVacGroup4(statuses, changed) {
+      return !changed.hasAny(['r11-lw', 'r11-la', 'r11-ra', 'r11-rw', 'r12-lw', 'r12-la', 'r12-ra', 'r12-rw'])
+        || (checkVacStatusIfChanged(statuses, changed, 'r11-lw') && checkVacStatusIfChanged(statuses, changed, 'r11-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r11-ra') && checkVacStatusIfChanged(statuses, changed, 'r11-rw')
+          && checkVacStatusIfChanged(statuses, changed, 'r12-lw') && checkVacStatusIfChanged(statuses, changed, 'r12-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r12-ra') && checkVacStatusIfChanged(statuses, changed, 'r12-rw'));
+    }
+
+    function checkVacGroup5(statuses, changed) {
+      return !changed.hasAny(['r13-lw', 'r13-la', 'r13-ra', 'r13-rw', 'r14-lw', 'r14-la', 'r14-mid', 'r14-ra', 'r14-rw'])
+        || (checkVacStatusIfChanged(statuses, changed, 'r13-lw') && checkVacStatusIfChanged(statuses, changed, 'r13-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r13-ra') && checkVacStatusIfChanged(statuses, changed, 'r13-rw')
+          && checkVacStatusIfChanged(statuses, changed, 'r14-lw') && checkVacStatusIfChanged(statuses, changed, 'r14-la')
+          && checkVacStatusIfChanged(statuses, changed, 'r14-mid') && checkVacStatusIfChanged(statuses, changed, 'r14-ra')
+          && checkVacStatusIfChanged(statuses, changed, 'r14-rw'));
+    }
+
     function checkChangedVacStatuses(statuses, changed) {
-      return checkVacStatusIfChanged(statuses, changed, 'r2-lw') && checkVacStatusIfChanged(statuses, changed, 'r2-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r2-ra') && checkVacStatusIfChanged(statuses, changed, 'r2-rw')
-        && checkVacStatusIfChanged(statuses, changed, 'r3-lw') && checkVacStatusIfChanged(statuses, changed, 'r3-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r3-ra') && checkVacStatusIfChanged(statuses, changed, 'r3-rw')
-        && checkVacStatusIfChanged(statuses, changed, 'r4-lw') && checkVacStatusIfChanged(statuses, changed, 'r4-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r4-ra') && checkVacStatusIfChanged(statuses, changed, 'r4-rw')
-        && checkVacStatusIfChanged(statuses, changed, 'r5-lw') && checkVacStatusIfChanged(statuses, changed, 'r5-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r5-ra') && checkVacStatusIfChanged(statuses, changed, 'r5-rw')
-        && checkVacStatusIfChanged(statuses, changed, 'r6-lw') && checkVacStatusIfChanged(statuses, changed, 'r6-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r6-ra') && checkVacStatusIfChanged(statuses, changed, 'r6-rw')
-        && checkVacStatusIfChanged(statuses, changed, 'r7-lw') && checkVacStatusIfChanged(statuses, changed, 'r7-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r7-ra') && checkVacStatusIfChanged(statuses, changed, 'r7-rw')
-        && checkVacStatusIfChanged(statuses, changed, 'r8-lw') && checkVacStatusIfChanged(statuses, changed, 'r8-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r8-ra') && checkVacStatusIfChanged(statuses, changed, 'r8-rw')
-        && checkVacStatusIfChanged(statuses, changed, 'r9-lw') && checkVacStatusIfChanged(statuses, changed, 'r9-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r10-lw') && checkVacStatusIfChanged(statuses, changed, 'r10-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r10-ra') && checkVacStatusIfChanged(statuses, changed, 'r10-rw')
-        && checkVacStatusIfChanged(statuses, changed, 'r11-lw') && checkVacStatusIfChanged(statuses, changed, 'r11-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r11-ra') && checkVacStatusIfChanged(statuses, changed, 'r11-rw')
-        && checkVacStatusIfChanged(statuses, changed, 'r12-lw') && checkVacStatusIfChanged(statuses, changed, 'r12-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r12-ra') && checkVacStatusIfChanged(statuses, changed, 'r12-rw')
-        && checkVacStatusIfChanged(statuses, changed, 'r13-lw') && checkVacStatusIfChanged(statuses, changed, 'r13-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r13-ra') && checkVacStatusIfChanged(statuses, changed, 'r13-rw')
-        && checkVacStatusIfChanged(statuses, changed, 'r14-lw') && checkVacStatusIfChanged(statuses, changed, 'r14-la')
-        && checkVacStatusIfChanged(statuses, changed, 'r14-mid') && checkVacStatusIfChanged(statuses, changed, 'r14-ra')
-        && checkVacStatusIfChanged(statuses, changed, 'r14-rw');
+      return checkVacGroup1(statuses, changed)
+        && checkVacGroup2(statuses, changed)
+        && checkVacGroup3(statuses, changed)
+        && checkVacGroup4(statuses, changed)
+        && checkVacGroup5(statuses, changed);
     }
 
     function isValidVacationAttendanceBase(data, docId) {
